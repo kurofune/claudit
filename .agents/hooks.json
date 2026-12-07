@@ -1,0 +1,11 @@
+{
+  "beads-prime": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -c 'import json, os, subprocess, sys\nevent = json.load(sys.stdin)\nos.environ[\"PATH\"] += \":/opt/homebrew/bin:/usr/local/bin:\" + os.path.expanduser(\"~/.local/bin\")\nroot = event.get(\"rootConversationId\") in (None, event.get(\"conversationId\"))\ntext = subprocess.run(\"bd prime\", shell=True, stdout=subprocess.PIPE, text=True).stdout if root else \"\"\nprint(json.dumps({\"injectSteps\": [{\"systemMessage\": {\"systemMessage\": text}}]} if text.strip() else {}))\n'",
+        "timeout": 10
+      }
+    ]
+  }
+}
