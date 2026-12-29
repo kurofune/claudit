@@ -17,14 +17,14 @@ const titleMaxRunes = 200
 
 // wrapperBlocks are the blocks a harness writes into a user message on the
 // person's behalf: Claude Code's caveats, reminders and slash-command
-// echoes, and Codex's injected AGENTS.md, environment, goal and guardian
-// items. An unclosed block runs to the end of the text. Each opens with
-// its marker, so a prompt without the marker skips the regexp. A block
-// with keep set is the person's own text in a harness's tags (Claude
-// Code's pasted_content): only its tags are stripped, so its first line
-// can title the prompt. A block with doc set is an instruction document
-// (Codex's AGENTS.md, Claude Code's system-reminder context): a prompt's
-// leading copy of one is not its own text either.
+// echoes, Codex's injected AGENTS.md, environment, goal and guardian items,
+// and the lines T3 Code opens a delegated task with. An unclosed block runs
+// to the end of the text. Each opens with its marker, so a prompt without
+// the marker skips the regexp. A block with keep set is the person's own
+// text in a harness's tags (Claude Code's pasted_content): only its tags are
+// stripped, so its first line can title the prompt. A block with doc set is
+// an instruction document (Codex's AGENTS.md, Claude Code's system-reminder
+// context): a prompt's leading copy of one is not its own text either.
 var wrapperBlocks = []struct {
 	marker string
 	re     *regexp.Regexp
@@ -39,6 +39,7 @@ var wrapperBlocks = []struct {
 	{"<codex_internal_context", regexp.MustCompile(`(?s)<codex_internal_context[^>]*>.*?(?:</codex_internal_context>|\z)`), false, false},
 	{"<guardian_tool_descriptions>", regexp.MustCompile(`(?s)<guardian_tool_descriptions>.*?(?:</guardian_tool_descriptions>|\z)`), false, false},
 	{"<pasted_content", regexp.MustCompile(`(?s)<pasted_content(?:\s[^>]*)?>(.*?)(?:</pasted_content>|\z)`), true, false},
+	{"[T3 Code: the agent in T3 thread ", regexp.MustCompile(`(?m)^\[T3 Code: the agent in T3 thread "[^"\n]*" sent this message, not the user\.\]\s*(?:Act as the [\w-]+ sub-agent for this task\.\s*)?`), false, false},
 }
 
 // promptToken is one candidate for blanking: a run of characters that can

@@ -51,6 +51,18 @@ func TestFamilyKey(t *testing.T) {
 			remainder: "",
 		},
 		{
+			name:      "T3 Code delegated task",
+			prompt:    "[T3 Code: the agent in T3 thread \"mcp:9fb4de36-d258\" sent this message, not the user.]\n\nAct as the review sub-agent for this task.\n\nreview the cache",
+			key:       "review the cache",
+			remainder: "",
+		},
+		{
+			name:      "T3 Code message from another thread",
+			prompt:    "[T3 Code: the agent in T3 thread \"36313146-9ce6\" sent this message, not the user.]\n\nship it",
+			key:       "ship it",
+			remainder: "",
+		},
+		{
 			name:      "environment_context",
 			prompt:    "<environment_context>\n  <cwd>/home/u/proj</cwd>\n  <shell>zsh</shell>\n</environment_context>\nlist the routes",
 			key:       "list the routes",
