@@ -45,7 +45,21 @@ type Appended interface {
 	LineParser(path string) parse.LineParser
 }
 
-var _ Appended = (*ClaudeCode)(nil)
+// Threaded is a Source some of whose logs were started from another log.
+type Threaded interface {
+	Source
+	// LogID names the session or thread the log at path holds, "" for a log
+	// nothing is started from.
+	LogID(path string) string
+	// ParentLogID is the LogID of the log that started the one at path,
+	// which parsed to r; "" when none did.
+	ParentLogID(path string, r parse.Result) string
+}
+
+var (
+	_ Appended = (*ClaudeCode)(nil)
+	_ Threaded = (*ClaudeCode)(nil)
+)
 
 var claudeParserVersion = sync.OnceValue(func() string { return srchash.Of(jsonl.Sources, parse.Sources) })
 
@@ -74,6 +88,22 @@ func (c *ClaudeCode) ParserVersion() string { return claudeParserVersion() }
 
 // LineParser is parse.NewLineParser.
 func (c *ClaudeCode) LineParser(path string) parse.LineParser { return parse.NewLineParser(path) }
+
+// LogID is the session id a session log is named after.
+func (c *ClaudeCode) LogID(path string) string {
+	if parse.IsSubagentFile(path) {
+		return ""
+	}
+	return strings.TrimSuffix(filepath.Base(path), ".jsonl")
+}
+
+// ParentLogID is the session whose directory holds a sub-agent's log.
+func (c *ClaudeCode) ParentLogID(path string, _ parse.Result) string {
+	if !parse.IsSubagentFile(path) {
+		return ""
+	}
+	return filepath.Base(filepath.Dir(filepath.Dir(path)))
+}
 
 // Walk invokes fn for every .jsonl file under the root. When earliest is
 // non-zero, files whose mtime predates it are skipped. Tolerates per-entry

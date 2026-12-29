@@ -289,15 +289,17 @@ func (s *Server) sessionQuery(w http.ResponseWriter, r *http.Request) (session s
 		http.Error(w, "?session is required", http.StatusBadRequest)
 		return "", false
 	}
-	if _, err := parseQuery(v, time.Now()); err != nil {
+	q, err := parseQuery(v, s.clock())
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return "", false
 	}
-	if !s.layout(s.cache.Snapshot()).Has(session) {
+	s.applyDefaults(&q, s.clock())
+	found, ok := s.coverSession(w, r, q, session)
+	if ok && !found {
 		http.NotFound(w, r)
-		return "", false
 	}
-	return session, true
+	return session, found && ok
 }
 
 // handleAPISessionsSummary serves /_claudit/api/sessions/summary?session=<id>

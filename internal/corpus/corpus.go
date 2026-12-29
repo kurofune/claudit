@@ -21,12 +21,15 @@
 package corpus
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -42,14 +45,9 @@ import (
 // cache map; ParseFile produces fresh slices on every call so there's
 // no aliasing concern.
 type fileEntry struct {
-	mtime       time.Time
-	size        int64
-	turns       []parse.Turn
-	users       []parse.UserMessage
-	links       []parse.ParentLink
-	toolResults []parse.ToolResult
-	compacts    []parse.CompactBoundary
-	malformed   int
+	parse.Result
+	mtime time.Time
+	size  int64
 	// source indexes Cache.sources: the Source that yielded the path.
 	source int
 }
@@ -137,6 +135,13 @@ type Cache struct {
 
 	mu    sync.Mutex // guards files map during Refresh
 	files map[string]fileEntry
+	// loaded is the start of the window the snapshot covers, zero when that
+	// is all time; nil before the first load. Written with mu held.
+	loaded atomic.Pointer[time.Time]
+
+	// These describe the load under way, for Progress.
+	loading                                      atomic.Bool
+	doneFiles, totalFiles, doneBytes, totalBytes atomic.Int64
 
 	snapshot atomic.Pointer[Snapshot]
 	// generation increments whenever a Refresh actually changes the
@@ -183,32 +188,101 @@ func (c *Cache) Snapshot() *Snapshot {
 // since the last refresh, drops entries for files that no longer exist,
 // and (if anything changed) publishes a new Snapshot with an
 // incremented generation. Returns whether anything changed plus any
-// file-walk error encountered.
+// file-walk error encountered. It keeps to the window Cover has asked for,
+// or takes in every log when Cover was never called.
 //
 // Parsing of the changed set is fanned out across GOMAXPROCS workers,
 // so the cold load (every file "changed") parses concurrently while
 // steady-state polls re-parse only the handful of files that moved.
 //
-// Concurrent-safe in the sense that readers calling Snapshot() won't
-// block, but Refresh itself is not meant to be called from multiple
-// goroutines — the poller is the only writer.
+// Readers calling Snapshot() never wait on it.
 func (c *Cache) Refresh() (changed bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.loaded.Load() == nil {
+		return c.refresh(time.Time{})
+	}
+	return c.refresh(*c.loaded.Load())
+}
+
+// mtimeSlack is how much older than its newest turn a log's mtime may be and
+// still be found by Cover.
+const mtimeSlack = time.Hour
+
+// Cover returns once the Snapshot holds every turn at or after since, loading
+// the logs written in that time that it does not hold yet; a zero since asks
+// for every log. Later Refreshes keep the widest window asked for. A log is
+// loaded whole, and so are the ones it was started from, so a session is
+// never missing its beginning. It returns early with ctx's error, leaving the
+// load to finish.
+func (c *Cache) Cover(ctx context.Context, since time.Time) error {
+	if c.Covers(since) {
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.Covers(since) {
+			done <- nil
+			return
+		}
+		_, err := c.refresh(since)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Covers reports whether Cover(since) would have nothing to load.
+func (c *Cache) Covers(since time.Time) bool {
+	from := c.loaded.Load()
+	return from != nil && (from.IsZero() || !since.IsZero() && !since.Before(*from))
+}
+
+// Progress is how far the load under way has come. Total is 0 when none is.
+type Progress struct {
+	Files      int64 `json:"files"`
+	TotalFiles int64 `json:"total_files"`
+	Bytes      int64 `json:"bytes"`
+	TotalBytes int64 `json:"total_bytes"`
+}
+
+// Progress reports on the load a Cover is waiting for.
+func (c *Cache) Progress() Progress {
+	if !c.loading.Load() {
+		return Progress{}
+	}
+	return Progress{
+		Files: c.doneFiles.Load(), TotalFiles: c.totalFiles.Load(),
+		Bytes: c.doneBytes.Load(), TotalBytes: c.totalBytes.Load(),
+	}
+}
+
+// refresh is Refresh for the logs written since from. Called with mu held.
+func (c *Cache) refresh(from time.Time) (changed bool, err error) {
+	widening := !c.Covers(from)
+	earliest := from
+	if !from.IsZero() {
+		earliest = from.Add(-mtimeSlack)
+	}
 
 	// Pass 1: stat-only walk. Collect the live file set and the subset
 	// whose (mtime, size) differs from what we have cached.
 	seen := map[string]struct{}{}
-	var toParse []fileJob
-	mods := map[string]time.Time{}
-	sizes := map[string]int64{}
-	owners := map[string]int{}
+	var toParse, older []fileJob
 	failed, walkErr := walkSources(c.sources, time.Time{}, func(i int, path string, mod time.Time, size int64) {
 		seen[path] = struct{}{}
-		owners[path] = i
-		mods[path] = mod
-		sizes[path] = size
+		job := fileJob{src: c.sources[i], source: i, path: path, size: size, mod: mod}
 		old, ok := c.files[path]
+		if !ok && mod.Before(earliest) {
+			older = append(older, job)
+			return
+		}
 		// (mtime, size) is a good-enough change signal for append-only
 		// session logs: any new turn changes both. A pure mtime check
 		// can miss writes inside the FS mtime resolution window; size
@@ -217,30 +291,39 @@ func (c *Cache) Refresh() (changed bool, err error) {
 		if ok && old.mtime.Equal(mod) && old.size == size && old.source == i {
 			return
 		}
-		toParse = append(toParse, fileJob{src: c.sources[i], path: path, size: size, mod: mod})
+		toParse = append(toParse, job)
 	})
 
 	// Pass 2: parse the changed set concurrently and fold the results
-	// back into the files map.
-	if len(toParse) > 0 {
-		for _, pr := range parseFiles(toParse, c.store) {
-			entry := fileEntry{
-				turns:       pr.turns,
-				users:       pr.users,
-				links:       pr.links,
-				toolResults: pr.toolResults,
-				compacts:    pr.compacts,
-				malformed:   pr.malformed,
-				mtime:       mods[pr.path],
-				size:        sizes[pr.path],
-				source:      owners[pr.path],
-			}
+	// back into the files map, then the logs those were started from.
+	if widening {
+		c.doneFiles.Store(0)
+		c.doneBytes.Store(0)
+		c.totalFiles.Store(0)
+		c.totalBytes.Store(0)
+		c.loading.Store(true)
+		defer c.loading.Store(false)
+	}
+	parents := newParentFinder(older)
+	for len(toParse) > 0 {
+		changed = true
+		c.expect(toParse)
+		var next []fileJob
+		for _, pr := range parseFiles(toParse, c.store, c.parsed) {
 			// On a parse error we still persist whatever we managed to
 			// read plus the new (mtime, size) so we don't re-parse the
 			// same broken file on every tick.
-			c.files[pr.path] = entry
-			changed = true
+			c.files[pr.job.path] = fileEntry{
+				Result: pr.Result,
+				mtime:  pr.job.mod,
+				size:   pr.job.size,
+				source: pr.job.source,
+			}
+			if job, ok := parents.take(pr); ok {
+				next = append(next, job)
+			}
 		}
+		toParse = next
 	}
 
 	// Drop entries for files that disappeared (session deleted, rotated).
@@ -253,12 +336,67 @@ func (c *Cache) Refresh() (changed bool, err error) {
 		}
 	}
 
-	if !changed && c.snapshot.Load().FileCount == len(c.files) {
-		return false, walkErr
+	if changed || c.snapshot.Load().FileCount != len(c.files) {
+		changed = true
+		c.publishSnapshot()
 	}
+	if widening {
+		c.loaded.Store(&from)
+	}
+	return changed, walkErr
+}
 
-	c.publishSnapshot()
-	return true, walkErr
+// expect adds jobs to the load Progress reports on.
+func (c *Cache) expect(jobs []fileJob) {
+	c.totalFiles.Add(int64(len(jobs)))
+	for _, j := range jobs {
+		c.totalBytes.Add(j.size)
+	}
+}
+
+func (c *Cache) parsed(j fileJob) {
+	c.doneFiles.Add(1)
+	c.doneBytes.Add(j.size)
+}
+
+// parentFinder finds, among logs too old to be loaded for their own sake,
+// the ones loaded logs were started from.
+type parentFinder struct {
+	older []fileJob
+	byID  map[parentKey]fileJob
+}
+
+type parentKey struct {
+	source int
+	id     string
+}
+
+func newParentFinder(older []fileJob) *parentFinder { return &parentFinder{older: older} }
+
+// take returns the log pr's was started from, once.
+func (f *parentFinder) take(pr parseResult) (fileJob, bool) {
+	src, ok := pr.job.src.(provider.Threaded)
+	if !ok || len(f.older) == 0 {
+		return fileJob{}, false
+	}
+	id := src.ParentLogID(pr.job.path, pr.Result)
+	if id == "" {
+		return fileJob{}, false
+	}
+	if f.byID == nil {
+		f.byID = make(map[parentKey]fileJob, len(f.older))
+		for _, j := range f.older {
+			if t, ok := j.src.(provider.Threaded); ok {
+				if id := t.LogID(j.path); id != "" {
+					f.byID[parentKey{j.source, id}] = j
+				}
+			}
+		}
+	}
+	key := parentKey{pr.job.source, id}
+	job, ok := f.byID[key]
+	delete(f.byID, key)
+	return job, ok
 }
 
 // publishSnapshot concatenates every cached fileEntry into fresh slices
@@ -266,11 +404,11 @@ func (c *Cache) Refresh() (changed bool, err error) {
 func (c *Cache) publishSnapshot() {
 	var totalTurns, totalUsers, totalLinks, totalResults, malformed int
 	for _, e := range c.files {
-		totalTurns += len(e.turns)
-		totalUsers += len(e.users)
-		totalLinks += len(e.links)
-		totalResults += len(e.toolResults)
-		malformed += e.malformed
+		totalTurns += len(e.Turns)
+		totalUsers += len(e.UserMessages)
+		totalLinks += len(e.ParentLinks)
+		totalResults += len(e.ToolResults)
+		malformed += e.Malformed
 	}
 	snap := &Snapshot{
 		Turns:       make([]parse.Turn, 0, totalTurns),
@@ -284,8 +422,19 @@ func (c *Cache) publishSnapshot() {
 		Files:       make(map[string]FileStamp, len(c.files)),
 		Spans:       make(map[string]FileSpans, len(c.files)),
 	}
-	for path, e := range c.files {
-		snap.AddFile(path, FileStamp{Size: e.size, ModTime: e.mtime}, e.turns, e.users, e.links, e.toolResults, e.compacts)
+	// In path order: records tied on time resolve by their place, and a
+	// restart must not change what a page says.
+	for _, path := range slices.Sorted(maps.Keys(c.files)) {
+		e := c.files[path]
+		snap.AddFile(path, FileStamp{Size: e.size, ModTime: e.mtime}, e.Turns, e.UserMessages, e.ParentLinks, e.ToolResults, e.CompactBoundaries)
+		// The entry reads its records out of the snapshot from here on, so
+		// they are held once.
+		sp := snap.Spans[path]
+		e.Turns = snap.Turns[sp.Turns.Start:sp.Turns.End:sp.Turns.End]
+		e.UserMessages = snap.Users[sp.Users.Start:sp.Users.End:sp.Users.End]
+		e.ParentLinks = snap.Links[sp.Links.Start:sp.Links.End:sp.Links.End]
+		e.ToolResults = snap.ToolResults[sp.ToolResults.Start:sp.ToolResults.End:sp.ToolResults.End]
+		c.files[path] = e
 	}
 	c.snapshot.Store(snap)
 	c.notifySubscribers(snap.Generation)
@@ -406,9 +555,9 @@ func LoadConcurrent(sources []provider.Source, earliest time.Time) (*Snapshot, e
 	sort.Slice(jobs, func(i, j int) bool { return jobs[i].path < jobs[j].path })
 
 	snap := &Snapshot{LastUpdate: time.Now(), FileCount: len(jobs), Files: stamps, Spans: make(map[string]FileSpans, len(jobs))}
-	for _, pr := range parseFiles(jobs, nil) {
-		snap.AddFile(pr.path, stamps[pr.path], pr.turns, pr.users, pr.links, pr.toolResults, pr.compacts)
-		snap.Malformed += pr.malformed
+	for _, pr := range parseFiles(jobs, nil, nil) {
+		snap.AddFile(pr.job.path, stamps[pr.job.path], pr.Turns, pr.UserMessages, pr.ParentLinks, pr.ToolResults, pr.CompactBoundaries)
+		snap.Malformed += pr.Malformed
 		if pr.err != nil {
 			snap.FileErrors = append(snap.FileErrors, pr.err)
 		}
@@ -416,25 +565,21 @@ func LoadConcurrent(sources []provider.Source, earliest time.Time) (*Snapshot, e
 	return snap, nil
 }
 
-// parseResult is one file's parsed payload, tagged with its path so the
+// parseResult is one file's parsed payload, tagged with its job so the
 // Cache can fold it back into the right map slot.
 type parseResult struct {
-	path        string
-	turns       []parse.Turn
-	users       []parse.UserMessage
-	links       []parse.ParentLink
-	toolResults []parse.ToolResult
-	compacts    []parse.CompactBoundary
-	malformed   int
-	err         error
+	parse.Result
+	job fileJob
+	err error
 }
 
 // fileJob is one file to parse and the Source whose parser reads it.
 type fileJob struct {
-	src  provider.Source
-	path string
-	size int64
-	mod  time.Time
+	src    provider.Source
+	source int // src's place in Cache.sources
+	path   string
+	size   int64
+	mod    time.Time
 }
 
 // walkSources walks every Source in order and hands fn each file with
@@ -466,9 +611,11 @@ func walkSources(sources []provider.Source, earliest time.Time, fn func(i int, p
 // parseFiles fans parsing of jobs out across GOMAXPROCS workers and
 // returns one parseResult per job (in arbitrary order). A parse
 // error is attached to its result but still carries whatever turns were
-// read before the error — a corrupt line shouldn't discard the file. store
-// may be nil.
-func parseFiles(paths []fileJob, store *Store) []parseResult {
+// read before the error — a corrupt line shouldn't discard the file. The
+// largest go first, so none is left running alone at the end. store and done,
+// called as each file finishes, may be nil.
+func parseFiles(paths []fileJob, store *Store, done func(fileJob)) []parseResult {
+	paths = slices.SortedFunc(slices.Values(paths), func(a, b fileJob) int { return cmp.Compare(b.size, a.size) })
 	workers := runtime.GOMAXPROCS(0)
 	if workers < 1 {
 		workers = 1
@@ -484,7 +631,11 @@ func parseFiles(paths []fileJob, store *Store) []parseResult {
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				results <- parseOne(job, store)
+				pr := parseOne(job, store)
+				if done != nil {
+					done(job)
+				}
+				results <- pr
 			}
 		}()
 	}
@@ -508,18 +659,12 @@ func parseFiles(paths []fileJob, store *Store) []parseResult {
 
 // parseOne parses the job's log, through store unless it is nil.
 func parseOne(job fileJob, store *Store) parseResult {
-	pr := parseResult{path: job.path}
 	read := parseWhole
 	if store != nil {
 		read = store.parse
 	}
 	r, err := read(job)
-	pr.turns = r.Turns
-	pr.users = r.UserMessages
-	pr.links = r.ParentLinks
-	pr.toolResults = r.ToolResults
-	pr.compacts = r.CompactBoundaries
-	pr.malformed = r.Malformed
+	pr := parseResult{Result: r, job: job}
 	if err != nil {
 		pr.err = fmt.Errorf("parse %s: %w", job.path, err)
 	}

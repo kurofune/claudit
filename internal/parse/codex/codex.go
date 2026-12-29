@@ -472,6 +472,9 @@ func threadID(path, fallback string) string {
 	return fallback
 }
 
+// ThreadID is the thread a rollout's file name carries, or "".
+func ThreadID(path string) string { return threadID(path, "") }
+
 // convertUsage maps a Codex usage block onto parse.Usage. Codex counts cached
 // tokens inside input_tokens and reasoning tokens inside output_tokens;
 // parse.Usage keeps input and cache reads disjoint, so cached tokens come out

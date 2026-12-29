@@ -434,6 +434,16 @@
     padding: var(--s-5) clamp(var(--s-4), 5vw, 200px);
   }
 
+  /* Shown by load-progress.js while the server reads the logs a page needs. */
+  .load-progress { margin-bottom: var(--s-4); font-size: var(--t-3); color: var(--ink-2); }
+  .load-progress[hidden] { display: none; }
+  .load-progress-bar {
+    height: 6px; margin-top: var(--s-2); overflow: hidden;
+    border-radius: var(--r-sm); background: var(--border);
+  }
+  .load-progress-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
+  @media (prefers-reduced-motion: reduce) { .load-progress-fill { transition: none; } }
+
   /* View system — only the active view is shown. Cross-fade in via opacity
      on activation; reduced-motion users get an instant swap. */
   .view { display: none; opacity: 0;

@@ -17,6 +17,14 @@
 
 const apiBase = '/_claudit/api';
 
+/** @type {(request: Promise<Response>) => Promise<Response>} */
+let watch = request => request;
+
+// watchRequests runs every request from here on through fn, which answers
+// what it is given.
+/** @param {typeof watch} fn */
+export function watchRequests(fn) { watch = fn; }
+
 // apiURL appends the page's query string to an API path, joining with
 // '&' when the path already carries its own query (e.g. /trends?dim=).
 /** @param {string} path @param {string} search */
@@ -33,11 +41,11 @@ function withSearch(path) {
 /** @param {string} path @returns {Promise<any>} */
 async function getJSON(path) {
   const url = withSearch(path);
-  const res = await fetch(url, {
+  const res = await watch(fetch(url, {
     headers: { 'Accept': 'application/json' },
     // credentials default ('same-origin') is correct — claudit binds
     // to loopback only and has no auth layer.
-  });
+  }));
   if (!res.ok) {
     const err = new Error(`GET ${url}: ${res.status} ${res.statusText}`);
     // status lets a view name the HTTP failure without parsing the message.

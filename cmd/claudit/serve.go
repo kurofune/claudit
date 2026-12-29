@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"runtime/metrics"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,15 +18,44 @@ import (
 	"github.com/kurofune/claudit/v2/internal/serve"
 )
 
-// applyServeMemoryLimit sets a ~1.5 GiB soft limit — serve mode caches
-// multi-hundred-MB rendered payloads; without a limit Go's default GOGC
+// minServeMemory is the soft memory limit serve starts with: it caches
+// multi-hundred-MB rendered payloads, and without a limit Go's default GOGC
 // policy holds ~2× live heap in RSS.
-func applyServeMemoryLimit() {
+const minServeMemory = 1536 << 20
+
+// holdServeMemory keeps the soft limit at serveMemoryLimit as logs load,
+// until ctx is done. A GOMEMLIMIT the user set stands.
+func holdServeMemory(ctx context.Context) {
 	if os.Getenv("GOMEMLIMIT") != "" {
-		// The user set an explicit limit; the runtime already applied it.
 		return
 	}
-	debug.SetMemoryLimit(1536 << 20) // ~1.5 GiB
+	live := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+	limit := int64(minServeMemory)
+	debug.SetMemoryLimit(limit)
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			metrics.Read(live)
+			if next := serveMemoryLimit(int64(live[0].Value.Uint64())); next != limit {
+				limit = next
+				debug.SetMemoryLimit(limit)
+			}
+		}
+	}()
+}
+
+// serveMemoryLimit is the soft limit for live bytes of heap: half as much
+// again, since a limit near or under the live heap has the collector run
+// without pause. It moves in steps of 256 MiB.
+func serveMemoryLimit(live int64) int64 {
+	const step = 256 << 20
+	return max(minServeMemory, (live*3/2+step-1)/step*step)
 }
 
 func runServe(args []string) error {
@@ -33,6 +63,7 @@ func runServe(args []string) error {
 	defaultRoot := defaultProjectsRoot()
 	root := fs.String("root", defaultRoot, "root directory to watch (defaults to $CLAUDE_CONFIG_DIR/projects or ~/.claude/projects)")
 	codexRoot := codexRootFlag(fs)
+	logCache := logCacheFlag(fs)
 	bind := fs.String("bind", "127.0.0.1", "host to bind on (loopback only by default; pass 0.0.0.0 to expose to your LAN at your own risk)")
 	port := fs.Int("port", 8787, "TCP port to listen on")
 	pricesPath := fs.String("prices", "", "override pricing YAML path (default: ~/.config/claudit/prices.yaml)")
@@ -95,6 +126,7 @@ func runServe(args []string) error {
 	}
 
 	cache := newServeCache(*root, *codexRoot)
+	useLogCache(cache, *logCache)
 	srv := serve.NewServer(cache, serve.Options{
 		Bind:             listenAddr,
 		Prices:           prices,
@@ -109,7 +141,7 @@ func runServe(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	applyServeMemoryLimit()
+	holdServeMemory(ctx)
 	srv.Start(ctx)
 
 	// Banner. Print before we block on Serve so users see the URL

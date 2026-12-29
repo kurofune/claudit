@@ -2,6 +2,7 @@
 // SPA runs against it. The server (internal/serve/events.go) emits one
 // frame per snapshot-generation bump:
 //   data: {"generation": 42}
+// and, while it loads logs a request is waiting for, `loading` events.
 //
 // First event after page load = "this is the generation you loaded
 // against." Stash it so later events can be compared. Any later event
@@ -112,8 +113,9 @@ export function decideLive({ hidden, stale }, event) {
 // loop. Returns the EventSource so the caller can close it if needed.
 // toastEl/btnEl may be null — if so, no toast fallback (the loop
 // keeps deferring forever, which is fine for environments without
-// the markup, e.g. older shells).
-export function start({ toastEl = null, btnEl = null } = {}) {
+// the markup, e.g. older shells). onLoading receives how far the server's
+// load of older logs has come.
+export function start({ toastEl = null, btnEl = null, onLoading = null } = {}) {
   let loadedGeneration = null;
   let pendingSince = null;
   let lastInteractionAt = null;
@@ -198,12 +200,18 @@ export function start({ toastEl = null, btnEl = null } = {}) {
   document.addEventListener('toggle', tick, true);
 
   const es = new EventSource('/events');
+  if (onLoading) {
+    es.addEventListener('loading', (e) => {
+      try { onLoading(JSON.parse(e.data)); } catch { /* a bad frame changes nothing */ }
+    });
+  }
   es.addEventListener('message', (e) => {
     let payload;
     try { payload = JSON.parse(e.data); }
     catch { return; }
     const gen = payload && payload.generation;
-    if (typeof gen !== 'number') return;
+    // 0 is the server before its first load: nothing here was built from it.
+    if (typeof gen !== 'number' || gen === 0) return;
     if (loadedGeneration === null) {
       loadedGeneration = gen;
       return;

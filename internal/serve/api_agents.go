@@ -49,16 +49,21 @@ func (s *Server) handleAPIAgentsFull(w http.ResponseWriter, r *http.Request) {
 	}
 	// Parse the query only to 400 on a malformed filter, matching the sibling
 	// endpoints, even though session/tool drive the lookup.
-	if _, err := parseQuery(v, time.Now()); err != nil {
+	q, err := parseQuery(v, s.clock())
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	snap := s.cache.Snapshot()
-	if snap == nil {
+	s.applyDefaults(&q, s.clock())
+	found, ok := s.coverSession(w, r, q, session)
+	if !ok {
+		return
+	}
+	if !found {
 		http.NotFound(w, r)
 		return
 	}
+	snap := s.cache.Snapshot()
 
 	if turnUUID != "" {
 		s.serveAgentsFullTurn(w, r, snap, session, turnUUID)

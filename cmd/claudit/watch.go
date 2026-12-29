@@ -36,12 +36,13 @@ func runWatch(args []string) error {
 	budget := fs.Float64("budget", 0, "alert when running cost crosses this many USD (0 disables)")
 	spikeThresh := fs.Float64("spike-threshold", 5.0, "flag a turn when its cost is >= N x the rolling median of the prior 20 turns (0 disables)")
 	all := fs.Bool("all", false, "tail every recently-modified session under --root, grouped by project")
+	logCache := logCacheFlag(fs)
 	rolling := fs.Bool("rolling", true, "scan --root at startup and show today/week/month running totals at the top of the UI")
-	// Deprecated: the rolling panel now reads the full corpus (the same
-	// data report/serve use) and re-scans on a poll, so there is no
-	// window to clamp the month total. Kept registered so existing
+	// Deprecated: the rolling panel reads every log its totals cover (the
+	// same data serve uses) and re-scans on a poll, so there is no window
+	// to clamp the month total. Kept registered so existing
 	// invocations/aliases don't error; the value is ignored.
-	fs.Int("scan-days", 30, "(deprecated; ignored) the rolling panel now scans the full corpus, so the month total is never clamped")
+	fs.Int("scan-days", 30, "(deprecated; ignored) the rolling panel now reads everything its totals cover, so the month total is never clamped")
 	fs.Usage = func() {
 		ew := &errWriter{w: fs.Output()}
 		ew.Println("claudit watch — tail a live session JSONL and print running cost.")
@@ -64,7 +65,7 @@ func runWatch(args []string) error {
 	}
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "scan-days" {
-			fmt.Fprintln(os.Stderr, "claudit watch: --scan-days is deprecated and ignored; the rolling panel now scans the full corpus (no clamp).")
+			fmt.Fprintln(os.Stderr, "claudit watch: --scan-days is deprecated and ignored; the rolling panel now reads everything its totals cover (no clamp).")
 		}
 	})
 
@@ -82,7 +83,7 @@ func runWatch(args []string) error {
 		if fs.NArg() > 0 {
 			return fmt.Errorf("--all does not take a session-id argument")
 		}
-		return runWatchAll(ctx, *root, prices, *intervalMS, *budget, *spikeThresh, *rolling)
+		return runWatchAll(ctx, *root, *logCache, prices, *intervalMS, *budget, *spikeThresh, *rolling)
 	}
 
 	var path string
@@ -109,17 +110,7 @@ func runWatch(args []string) error {
 	p := newPainter(os.Stdout)
 	var cache *corpus.Cache
 	if *rolling {
-		cache = corpus.New(provider.NewClaudeCode(*root))
-		// Prime synchronously so the first frame already shows real
-		// totals; the poller's own initial refresh is then a cheap no-op.
-		if _, scanErr := cache.Refresh(); scanErr != nil {
-			fmt.Fprintf(os.Stderr, "claudit watch: rolling totals disabled (%v)\n", scanErr)
-			cache = nil
-		} else {
-			go cache.RunPoller(ctx, rollingPollInterval, func(err error) {
-				fmt.Fprintf(os.Stderr, "claudit watch: rolling refresh: %v\n", err)
-			})
-		}
+		cache = rollingCache(ctx, "claudit watch", *root, *logCache)
 	}
 
 	st := newWatchState(prices, *budget, *spikeThresh, p, cache)
@@ -401,6 +392,33 @@ func (s *watchState) rollingTotals(snap *corpus.Snapshot, now time.Time) (hour, 
 func (s *watchState) shutdown(w io.Writer) {
 	s.painter.Close()
 	s.printSummary(w)
+}
+
+// rollingCache is the corpus the rolling panel totals, loaded before it
+// returns so the first frame already shows real totals, and polled until ctx
+// is done. nil when root cannot be read.
+func rollingCache(ctx context.Context, name, root, logCache string) *corpus.Cache {
+	cache := corpus.New(provider.NewClaudeCode(root))
+	useLogCache(cache, logCache)
+	if err := cache.Cover(ctx, rollingStart(time.Now())); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: rolling totals disabled (%v)\n", name, err)
+		return nil
+	}
+	go cache.RunPoller(ctx, rollingPollInterval, func(err error) {
+		fmt.Fprintf(os.Stderr, "%s: rolling refresh: %v\n", name, err)
+	})
+	return cache
+}
+
+// rollingStart is the earliest turn the panel reads at now: the start of the
+// month, or of the seven days the week total and the cache-hit baseline span.
+func rollingStart(now time.Time) time.Time {
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	week := now.AddDate(0, 0, -7)
+	if week.Before(month) {
+		return week
+	}
+	return month
 }
 
 // baselineHitRatio7d returns the trailing-7-day cache hit ratio (0..1)

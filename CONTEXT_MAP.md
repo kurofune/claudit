@@ -11,7 +11,7 @@ Pointers only — what exists and where.
 ## Code
 
 - `cmd/claudit/` — CLI entry: `report`, `diff`, `serve`, `watch` subcommands
-- `internal/corpus/` — unified JSONL loader (cold load, incremental poll, mtime pre-filter)
+- `internal/corpus/` — unified log loader (loads by date window on demand, incremental poll, parsed-log cache on disk)
 - `internal/parse/` — JSONL line → turns; sub-agent detection via `.meta.json`
 - `internal/aggregate/` — roll-ups, dedup (`ReplaySet`), session timelines, rolling totals
 - `internal/agentflow/` — the Agents trace graph (`AgentGraph → AgentSession → AgentNode → AgentStep → ToolInvocation`)

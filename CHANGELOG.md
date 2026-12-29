@@ -9,9 +9,13 @@ Pricing refresh against the live OpenAI, Anthropic and Google pricing pages on 2
 ### Fixed
 
 - **Turns after a very long line are counted.** A log line over 64 MB ended the read of its file without a word, and Codex writes `compacted` records past that size: one real 15 GB rollout kept 11,705 of its 19,012 turns. Lines now have no length limit.
+- **The same logs give the same figures on every start.** Turns repeated by a resumed session with the same time could be credited to either file, so tool context figures moved a little between starts.
 
 ### Changed
 
+- **claudit opens at once and loads logs on demand.** `claudit serve` used to read every log before it answered. Now the page is up in about 0.1 s, a request waits only for the logs its date range needs, and picking a wider range (or opening a link to an older session) loads the older ones. A strip on the page shows how far a load has come. On 113 GB of logs: 7-day view in 20 s on the first ever start and 2 s on later ones; all time 13 s, then under 3 s. `claudit watch` reads only the logs this month's totals need.
+- **Parsed logs are kept between runs**, so a restart reads only new files and the lines added to old ones. They live in your user cache directory, readable by you only; `--log-cache` moves or disables them on `serve` and `watch`.
+- **Memory follows the logs.** The fixed 1.5 GiB soft limit was below what a large corpus holds, which kept the garbage collector running without pause; it now stays half as much again above what is held.
 - **Logs parse about 6x faster.** Tool outputs are taken apart in one pass instead of decoded at every nesting level, and records claudit reads nothing from are skipped (Codex 0.30 to 1.80 GB/s, Claude Code 0.86 to 5.0 GB/s over 5 GB samples on an M-series Mac).
 
 ### Added

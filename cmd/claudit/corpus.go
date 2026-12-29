@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -51,6 +52,36 @@ func newServeCache(root, codexRoot string) *corpus.Cache {
 		sources = append(sources, provider.NewCodex(codexRoot))
 	}
 	return corpus.New(sources...)
+}
+
+// defaultLogCache is where parsed logs are kept between runs:
+// ~/Library/Caches/claudit/logs on macOS, ~/.cache/claudit/logs on Linux.
+func defaultLogCache() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "claudit", "logs")
+}
+
+// logCacheFlag registers --log-cache on fs, defaulting to defaultLogCache.
+func logCacheFlag(fs *flag.FlagSet) *string {
+	return fs.String("log-cache", defaultLogCache(), "directory to keep parsed logs in, so a restart reads only what is new (holds prompt text, readable by you only; safe to delete; empty string disables)")
+}
+
+// useLogCache makes cache keep parsed logs in dir unless dir is empty. It
+// works without one, only slower to start, so a failure is a warning.
+func useLogCache(cache *corpus.Cache, dir string) {
+	if dir == "" {
+		return
+	}
+	store, err := corpus.OpenStore(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "claudit: parsed logs will not be kept (%v)\n", err)
+		return
+	}
+	cache.UseStore(store)
+	go store.Prune()
 }
 
 // loadPrices resolves the prices file (default or override) and parses it.

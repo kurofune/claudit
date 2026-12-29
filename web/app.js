@@ -12,6 +12,8 @@ import { paint as paintAgents, paintNav as paintNavAgents } from './view-session
 import { start as startSSE, clearLiveHandler } from './sse.js';
 import { wireDatePicker } from './date-picker.js';
 import { wireProviderFilter, setProviderBusy, busyPainter } from './provider-filter.js';
+import { watchRequests } from './api.js';
+import { waiting, setLoading } from './load-progress.js';
 import { paintNavSkeletons, skeletonResetIfPending } from './skeleton.js';
 import { init as initThemes } from './themes.js';
 import { init as initTooltips } from './tooltip.js';
@@ -21,6 +23,22 @@ const VIEW_PAINTERS = {
   spend: paintSpend,
   agents: paintAgents,
 };
+
+watchRequests(waiting);
+
+// SSE-driven silent auto-reload. When the server pushes a new
+// generation, sse.js waits for a safe moment (tab visible, no
+// <details> open, no recent user input) and then reloads. After
+// TOAST_AFTER_MS of unsafe-to-reload pile-up it surfaces the toast as
+// the manual-reload fallback.
+//
+// It opens before the first view's requests: they can wait on a load, and take
+// every other connection the browser allows one host.
+startSSE({
+  toastEl: document.getElementById('reload-toast'),
+  btnEl: document.getElementById('reload-toast-btn'),
+  onLoading: setLoading,
+});
 
 const paintBusy = busyPainter(setProviderBusy);
 
@@ -35,16 +53,6 @@ onChange(async (route) => {
     // is in flight; each painter renders its own error state.
     await paintBusy(() => painter(route));
   }
-});
-
-// SSE-driven silent auto-reload. When the server pushes a new
-// generation, sse.js waits for a safe moment (tab visible, no
-// <details> open, no recent user input) and then reloads. After
-// TOAST_AFTER_MS of unsafe-to-reload pile-up it surfaces the toast as
-// the manual-reload fallback.
-startSSE({
-  toastEl: document.getElementById('reload-toast'),
-  btnEl: document.getElementById('reload-toast-btn'),
 });
 
 wireDatePicker();

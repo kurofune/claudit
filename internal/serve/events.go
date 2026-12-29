@@ -1,10 +1,13 @@
 package serve
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/kurofune/claudit/v2/internal/corpus"
 )
 
 // sseKeepaliveInterval bounds how long an idle event stream can sit
@@ -14,9 +17,13 @@ import (
 // silently dies and the client only learns when its next write fails.
 const sseKeepaliveInterval = 15 * time.Second
 
+// loadProgressInterval is how often a load under way is reported.
+const loadProgressInterval = 250 * time.Millisecond
+
 // handleEvents serves the Server-Sent Events stream that the SPA's
 // auto-reload nudge subscribes to. Each frame is one of:
 //   - `data: {"generation":N}\n\n` — a snapshot generation bump
+//   - `event: loading` with a corpus.Progress — a load under way
 //   - `: keepalive\n\n` — a comment frame (idle heartbeat)
 //
 // The handler emits an initial generation event on connect so a
@@ -76,6 +83,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	ticker := time.NewTicker(sseKeepaliveInterval)
 	defer ticker.Stop()
+	progress := time.NewTicker(loadProgressInterval)
+	defer progress.Stop()
+	loading := false
 
 	ctx := r.Context()
 	for {
@@ -93,6 +103,15 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			if !writeGenerationEvent(w, flusher, gen) {
 				return
 			}
+		case <-progress.C:
+			p := s.cache.Progress()
+			if !loading && p.TotalFiles == 0 {
+				continue
+			}
+			loading = p.TotalFiles > 0
+			if !writeLoadingEvent(w, flusher, p) {
+				return
+			}
 		case <-ticker.C:
 			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
 				s.reqLogger(ctx).LogAttrs(ctx, slog.LevelDebug, "serve: events keepalive write failed",
@@ -103,6 +122,21 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+// writeLoadingEvent emits how far the load under way has come, all zeros once
+// it is over. It goes over this stream because the page's waiting requests can
+// take every other connection the browser allows one host.
+func writeLoadingEvent(w http.ResponseWriter, flusher http.Flusher, p corpus.Progress) bool {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return false
+	}
+	if _, err := fmt.Fprintf(w, "event: loading\ndata: %s\n\n", b); err != nil {
+		return false
+	}
+	flusher.Flush()
+	return true
 }
 
 // writeGenerationEvent emits one SSE data frame and flushes. Returns

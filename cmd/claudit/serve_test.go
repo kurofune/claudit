@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -9,14 +10,16 @@ import (
 	"testing"
 )
 
-func TestApplyServeMemoryLimit_SetsLimitWhenGOMEMLIMITUnset(t *testing.T) {
+func TestHoldServeMemory_SetsLimitWhenGOMEMLIMITUnset(t *testing.T) {
 	// Tests share a process: capture the current limit and restore it
 	// afterwards so other tests see the runtime state they expect.
 	prev := debug.SetMemoryLimit(-1)
 	t.Cleanup(func() { debug.SetMemoryLimit(prev) })
 	t.Setenv("GOMEMLIMIT", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	applyServeMemoryLimit()
+	holdServeMemory(ctx)
 
 	got := debug.SetMemoryLimit(-1)
 	const want = int64(1536 << 20) // 1.5 GiB
@@ -25,20 +28,39 @@ func TestApplyServeMemoryLimit_SetsLimitWhenGOMEMLIMITUnset(t *testing.T) {
 	}
 }
 
-func TestApplyServeMemoryLimit_RespectsExplicitGOMEMLIMIT(t *testing.T) {
+func TestHoldServeMemory_RespectsExplicitGOMEMLIMIT(t *testing.T) {
 	prev := debug.SetMemoryLimit(-1)
 	t.Cleanup(func() { debug.SetMemoryLimit(prev) })
 	t.Setenv("GOMEMLIMIT", "2GiB")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	// Pin the limit to a sentinel value; the helper must not touch it
 	// when GOMEMLIMIT is explicitly set (the runtime already applied it).
 	const sentinel = int64(2 << 30)
 	debug.SetMemoryLimit(sentinel)
 
-	applyServeMemoryLimit()
+	holdServeMemory(ctx)
 
 	if got := debug.SetMemoryLimit(-1); got != sentinel {
 		t.Errorf("memory limit = %d, want untouched sentinel %d", got, sentinel)
+	}
+}
+
+// The limit stays clear of the live heap, so the collector is never run
+// without pause, and never drops under the starting one.
+func TestServeMemoryLimit_StaysAboveTheLiveHeap(t *testing.T) {
+	const mib = 1 << 20
+	for _, tc := range []struct{ live, want int64 }{
+		{0, 1536 * mib},
+		{1000 * mib, 1536 * mib},
+		{2000 * mib, 3072 * mib},
+		{2001 * mib, 3072 * mib},
+		{8000 * mib, 12032 * mib},
+	} {
+		if got := serveMemoryLimit(tc.live); got != tc.want {
+			t.Errorf("serveMemoryLimit(%d MiB) = %d MiB, want %d", tc.live/mib, got/mib, tc.want/mib)
+		}
 	}
 }
 

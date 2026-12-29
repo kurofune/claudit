@@ -411,20 +411,23 @@ func (s *Server) reqLogger(ctx context.Context) *slog.Logger {
 	return s.opts.Logger
 }
 
-// Start primes the cache with one synchronous refresh and then launches
-// the background poller. Blocking on the first refresh is intentional:
-// without it, the listener (and an --open browser) can race ahead of
-// data and serve the empty initial snapshot — the page loads blank and
-// the user has to reload to see anything.
+// Start loads the default window's logs in the background and then keeps them
+// current. It returns at once: a request waits for the logs its own window
+// needs (cover), so none is answered from a snapshot that lacks them.
 func (s *Server) Start(ctx context.Context) {
-	if _, err := s.cache.Refresh(); err != nil {
-		s.opts.Logger.LogAttrs(ctx, slog.LevelError, "serve: initial refresh failed", slog.Any("err", err))
-	}
 	gens, unsub := s.cache.SubscribeGeneration()
 	go s.warmLayouts(ctx, gens, unsub)
-	go s.cache.RunPoller(ctx, s.opts.PollInterval, func(err error) {
-		s.opts.Logger.LogAttrs(ctx, slog.LevelError, "serve: refresh failed", slog.Any("err", err))
-	})
+	go func() {
+		if err := s.cache.Cover(ctx, s.defaultWindowStart()); err != nil && ctx.Err() == nil {
+			s.opts.Logger.LogAttrs(ctx, slog.LevelError, "serve: initial load failed", slog.Any("err", err))
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		s.cache.RunPoller(ctx, s.opts.PollInterval, func(err error) {
+			s.opts.Logger.LogAttrs(ctx, slog.LevelError, "serve: refresh failed", slog.Any("err", err))
+		})
+	}()
 }
 
 // warmLayouts builds each published generation's session layout as it
@@ -472,6 +475,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return s.serve(ctx, ln)
 }
 
+// writeTimeout bounds writing one response.
+const writeTimeout = 60 * time.Second
+
 // buildHTTPServer constructs the *http.Server with hardening timeouts
 // applied. Slow-loris and stalled-client protection: every kind of
 // indefinite hold (headers, body, response write, idle keep-alive)
@@ -485,7 +491,7 @@ func (s *Server) buildHTTPServer() *http.Server {
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       120 * time.Second,
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/kurofune/claudit/v2/internal/corpus"
 	"github.com/kurofune/claudit/v2/internal/parse"
 	"github.com/kurofune/claudit/v2/internal/pricing"
-	"github.com/kurofune/claudit/v2/internal/provider"
 	"github.com/kurofune/claudit/v2/internal/stat"
 	"github.com/kurofune/claudit/v2/internal/watch"
 	"github.com/kurofune/claudit/v2/internal/watch/term"
@@ -32,7 +31,7 @@ const (
 // runWatchAll is the entry point for `claudit watch --all`. Runs the
 // discovery loop, spawns Tail goroutines per session, fans events
 // into a single render goroutine that owns all state.
-func runWatchAll(ctx context.Context, root string, prices *pricing.Table, intervalMS int, budget, spikeThresh float64, rolling bool) error {
+func runWatchAll(ctx context.Context, root, logCache string, prices *pricing.Table, intervalMS int, budget, spikeThresh float64, rolling bool) error {
 	fmt.Fprintf(os.Stderr, "claudit watch --all: tailing every session under %s touched in the last %s\n", root, recentWindow)
 	if budget > 0 {
 		fmt.Fprintf(os.Stderr, "claudit watch --all: budget alert at $%.2f (combined across sessions)\n", budget)
@@ -41,17 +40,7 @@ func runWatchAll(ctx context.Context, root string, prices *pricing.Table, interv
 	p := newPainter(os.Stdout)
 	var cache *corpus.Cache
 	if rolling {
-		cache = corpus.New(provider.NewClaudeCode(root))
-		// Prime synchronously so the first frame shows real totals; the
-		// poller's initial refresh is then a cheap no-op.
-		if _, scanErr := cache.Refresh(); scanErr != nil {
-			fmt.Fprintf(os.Stderr, "claudit watch --all: rolling totals disabled (%v)\n", scanErr)
-			cache = nil
-		} else {
-			go cache.RunPoller(ctx, rollingPollInterval, func(err error) {
-				fmt.Fprintf(os.Stderr, "claudit watch --all: rolling refresh: %v\n", err)
-			})
-		}
+		cache = rollingCache(ctx, "claudit watch --all", root, logCache)
 	}
 
 	hub := newMultiHub(prices, budget, spikeThresh, p, cache)

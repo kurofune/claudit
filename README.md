@@ -10,7 +10,9 @@ Audit your coding-agent sessions (Claude Code and Codex) — what your agents ac
 
 claudit is a local web app over the `.jsonl` session logs your coding agents write: Claude Code's under `~/.claude/projects/` (`--root` to override) and Codex's rollouts under `$CODEX_HOME/sessions`, else `~/.codex/sessions` (`--codex-root` to override, or `--codex-root=""` to leave Codex out). Run `claudit serve` and open the dashboard in your browser: it re-reads the logs as new turns land and shows where the money went — by project, model, tool, subagent, and individual user prompt.
 
-Its centrepiece is the **Agents** view: every session in the window, grouped by what it was asked to do, and for each one a page that reads like a CI log — every prompt, agent message, command and sub-agent, with the session's cost, failures and what is worth a look. See [The Agents view](#the-agents-view). For a terminal, `claudit watch` tails a live session and shows its cost accruing.
+Its centrepiece is the **Agents** view: every session in the window, grouped by what it was asked to do, and for each one a page that reads like a CI log — every prompt, agent message, command and sub-agent, with the session's cost, failures and what is worth a look. See [The Agents view](#the-agents-view). It is built for big logs. Pages open at once and read only the logs their date range needs; pick a wider range and claudit reads the older ones then. What it has read it keeps in a local cache, so the next start reads only what is new. On about 110 GB of logs the first ever start takes around 20 seconds and later ones around 2.
+
+For a terminal, `claudit watch` tails a live session and shows its cost accruing.
 
 ![claudit watch screenshot](docs/images/claudit-watch.png)
 
@@ -73,9 +75,10 @@ claudit runs entirely on your machine:
 
 - It reads `.jsonl` files already on disk (the ones Claude Code wrote there).
 - It reads a local pricing YAML.
+- It keeps parsed logs in your user cache directory (`~/Library/Caches/claudit/logs` on macOS, `~/.cache/claudit/logs` on Linux), about 0.5 GB for 110 GB of logs. They hold prompt and tool text, like the logs themselves, in a directory only you can read. Delete it whenever you like; `--log-cache=DIR` moves it and `--log-cache=""` turns it off.
 - `claudit serve` binds `127.0.0.1` by default, so only your own machine can reach the dashboard. It has no authentication; `--bind=0.0.0.0` exposes it to your LAN, at your own risk.
 
-No session data leaves the machine: claudit makes no network calls and writes no report files. The one external request is the dashboard's typography — the browser loads Inter from Google Fonts, so your IP and User-Agent reach `fonts.googleapis.com`, but none of your prompts, paths, or costs do. Offline, it falls back to system sans-serif. Hotspot prompts are copyable text — pasting them into a model is your decision.
+No session data leaves the machine: claudit makes no network calls and writes nothing but that cache. The one external request is the dashboard's typography — the browser loads Inter from Google Fonts, so your IP and User-Agent reach `fonts.googleapis.com`, but none of your prompts, paths, or costs do. Offline, it falls back to system sans-serif. Hotspot prompts are copyable text — pasting them into a model is your decision.
 
 The dashboard shows your prompt text and tool input/output in full. Keep that in mind before screen-sharing it or exposing the port beyond loopback.
 

@@ -120,6 +120,9 @@ func (s *Server) serveAPISection(w http.ResponseWriter, r *http.Request, spec ap
 		return
 	}
 	s.applyDefaults(&q, now)
+	if !s.cover(w, r, windowStart(q, spec.buildWithPrev != nil, now)) {
+		return
+	}
 
 	snap := s.cache.Snapshot()
 	section := spec.section

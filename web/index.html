@@ -147,6 +147,12 @@
   </aside>
 
   <main class="panel" id="panel">
+    <div class="load-progress" id="load-progress" hidden>
+      <span class="load-progress-text"></span>
+      <div class="load-progress-bar" role="progressbar" aria-label="Reading your logs" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="load-progress-fill"></div>
+      </div>
+    </div>
     <section class="view is-active" id="view-overview" data-view="overview">
       <!-- Filled at runtime by web/views/overview.js -->
     </section>

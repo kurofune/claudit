@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kurofune/claudit/v2/internal/aggregate"
 	"github.com/kurofune/claudit/v2/internal/corpus"
@@ -106,6 +107,21 @@ func (l *Layout) root(id string) string {
 func (l *Layout) Has(sessionID string) bool {
 	_, ok := l.files[sessionID]
 	return ok && sessionID != ""
+}
+
+// Start is when sessionID's first turn was, its sub-agents' included; false
+// when the snapshot holds none of it.
+func (l *Layout) Start(sessionID string) (time.Time, bool) {
+	if !l.Has(sessionID) {
+		return time.Time{}, false
+	}
+	var first time.Time
+	l.eachTurn(l.snap, []string{sessionID}, func(t *parse.Turn) {
+		if !t.Timestamp.IsZero() && (first.IsZero() || t.Timestamp.Before(first)) {
+			first = t.Timestamp
+		}
+	})
+	return first, true
 }
 
 // Sessions lists every session id with a turn, sorted.

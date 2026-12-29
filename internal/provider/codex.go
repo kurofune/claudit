@@ -19,7 +19,10 @@ import (
 	"github.com/kurofune/claudit/v2/internal/srchash"
 )
 
-var _ Appended = (*Codex)(nil)
+var (
+	_ Appended = (*Codex)(nil)
+	_ Threaded = (*Codex)(nil)
+)
 
 var codexParserVersion = sync.OnceValue(func() string {
 	return srchash.Of(jsonl.Sources, parse.Sources, codex.Sources)
@@ -65,6 +68,17 @@ func (c *Codex) LineParser(path string) parse.LineParser {
 		return nil
 	}
 	return codex.NewLineParser(path)
+}
+
+// LogID is the thread a rollout is named after.
+func (c *Codex) LogID(path string) string { return codex.ThreadID(path) }
+
+// ParentLogID is the thread that spawned a sub-agent's rollout.
+func (c *Codex) ParentLogID(_ string, r parse.Result) string {
+	if len(r.ParentLinks) == 0 {
+		return ""
+	}
+	return r.ParentLinks[0].ParentUUID
 }
 
 // Walk invokes fn for every rollout-*.jsonl and rollout-*.jsonl.zst three
