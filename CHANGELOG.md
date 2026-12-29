@@ -4,7 +4,13 @@ All notable changes to claudit are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
-Pricing refresh against the live OpenAI, Anthropic and Google pricing pages on 2026-12-28. Earlier builds price every turn of the Codex and Claude models below at **$0** and list them under `unknown_models`.
+## [2.2.0] — 2026-12-29
+
+claudit now reads Google's Antigravity (Gemini) sessions, and opens at once instead of reading every log first.
+
+**Upgrade if you run Codex, Claude Opus 5.6 or Claude Sonnet 5.6.** Earlier versions silently drop every turn after a log line over 64 MB, which Codex writes, and price the newer models at $0.
+
+Pricing refresh against the live OpenAI, Anthropic and Google pricing pages on 2026-12-28. Earlier builds price every turn of the Codex and Claude models listed here at **$0** and list them under `unknown_models`.
 
 ### Fixed
 
@@ -448,7 +454,8 @@ Initial public release.
 
 - macOS, Linux, and Windows. CI runs the full test suite on all three. On Windows, `claudit watch`'s live status line requires a VT-capable terminal (Windows Terminal, PowerShell 7); legacy `cmd.exe` shows escape sequences literally.
 
-[Unreleased]: https://github.com/kurofune/claudit/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/kurofune/claudit/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/kurofune/claudit/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/kurofune/claudit/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/kurofune/claudit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/kurofune/claudit/compare/v1.9.2...v2.0.0

@@ -1,10 +1,10 @@
 # CURRENT
 
-**Mode:** Sessions rework and Codex grouping landed and released (v2.1.1). Next: the operator dogfoods Sessions and settles a new design.
+**Mode:** Antigravity support and on-demand loading released (v2.2.0). Next: the operator dogfoods Sessions and settles a new design.
 
 **Goal:** Make claudit a local daemon (`claudit serve`) plus `watch` that a stranger can use to see what Claude Code, Codex and Antigravity agents did and what it cost, with numbers that say what they measure.
 
-**Last change:** `serve` opens at once and loads logs by date window over an on-disk cache (claudit-cxp), and reads Antigravity (Gemini) conversations (claudit-bcr). Not yet released (last tag v2.1.1); the operator decides when.
+**Last change:** `serve` opens at once and loads logs by date window over an on-disk cache (claudit-cxp), and reads Antigravity (Gemini) conversations (claudit-bcr). Released as v2.2.0.
 
 **Assumptions:**
 - Projects key on the session cwd's git repo root (`internal/project/`); a deleted cwd outside any surviving repo is its own `missing` bucket (DECISIONS).
