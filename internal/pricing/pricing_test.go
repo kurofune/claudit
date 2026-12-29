@@ -148,6 +148,29 @@ func TestDefault_Opus55(t *testing.T) {
 	}
 }
 
+func TestDefault_Claude56(t *testing.T) {
+	tab, err := LoadDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opusFast := Rate{Input: 8, Output: 40, CacheRead: 0.4, CacheWrite5m: 10, CacheWrite1h: 16}
+	sonnet := Rate{Input: 2, Output: 10, CacheRead: 0.1, CacheWrite5m: 2.5, CacheWrite1h: 4}
+	for _, c := range []struct {
+		model, speed string
+		want         Rate
+	}{
+		{"claude-opus-5-6", "", Rate{Input: 4, Output: 20, CacheRead: 0.2, CacheWrite5m: 5, CacheWrite1h: 8}},
+		{"claude-opus-5-6", "fast", opusFast},
+		{"claude-opus-5-6[1m]", "fast", opusFast},
+		{"claude-sonnet-5-6", "", sonnet},
+		{"claude-sonnet-5-6", "fast", sonnet},
+	} {
+		if got, ok := tab.EffectiveRate(ClaudeCode, c.model, time.Time{}, 500_000, c.speed); !ok || got != c.want {
+			t.Errorf("%s speed %q = %+v (known %v), want %+v", c.model, c.speed, got, ok, c.want)
+		}
+	}
+}
+
 func TestDefault_Opus5(t *testing.T) {
 	tab, err := LoadDefault()
 	if err != nil {
@@ -187,11 +210,13 @@ func TestDefault_OneMillionContextVariantsMatchBase(t *testing.T) {
 		"claude-mythos-5-1",
 		"claude-fable-5",
 		"claude-mythos-5",
+		"claude-opus-5-6",
 		"claude-opus-5-5",
 		"claude-opus-5",
 		"claude-opus-4-8",
 		"claude-opus-4-7",
 		"claude-opus-4-6",
+		"claude-sonnet-5-6",
 		"claude-sonnet-5-5",
 		"claude-sonnet-5",
 		"claude-sonnet-4-6",

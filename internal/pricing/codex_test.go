@@ -49,7 +49,11 @@ func codexModelNodes(t *testing.T) map[string][2]*yaml.Node {
 
 func TestDefault_CodexEntriesCiteSource(t *testing.T) {
 	nodes := codexModelNodes(t)
-	for _, m := range []string{"gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-5.5"} {
+	for _, m := range []string{
+		"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol",
+		"gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+	} {
 		if _, ok := nodes[m]; !ok {
 			t.Errorf("providers.codex.models lacks %s, which OpenAI's pricing page lists", m)
 		}
@@ -85,7 +89,7 @@ func TestDefault_CodexEntriesCiteSource(t *testing.T) {
 }
 
 // The bundled Codex rates are OpenAI's Standard-tier card as published on
-// the pricing page on 2026-10-31: short-context rates up to 272K input
+// the pricing page on 2026-12-28: short-context rates up to 272K input
 // tokens, long-context rates for a prompt over 272K.
 func TestDefault_CodexRates(t *testing.T) {
 	tab, err := LoadDefault()
@@ -93,6 +97,38 @@ func TestDefault_CodexRates(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]struct{ short, long Rate }{
+		"gpt-6.3-astra": {
+			Rate{Input: 8, Output: 40, CacheRead: 0.4, CacheWrite5m: 10, CacheWrite1h: 20},
+			Rate{Input: 16, Output: 60, CacheRead: 0.8, CacheWrite5m: 20, CacheWrite1h: 40},
+		},
+		"gpt-6.2-astra": {
+			Rate{Input: 8, Output: 40, CacheRead: 0.4, CacheWrite5m: 10, CacheWrite1h: 20},
+			Rate{Input: 16, Output: 60, CacheRead: 0.8, CacheWrite5m: 20, CacheWrite1h: 40},
+		},
+		"gpt-6.2-sol": {
+			Rate{Input: 2, Output: 10, CacheRead: 0.1, CacheWrite5m: 2.5, CacheWrite1h: 5},
+			Rate{Input: 4, Output: 15, CacheRead: 0.2, CacheWrite5m: 5, CacheWrite1h: 10},
+		},
+		"gpt-6.1-terra": {
+			Rate{Input: 1, Output: 5, CacheRead: 0.05, CacheWrite5m: 1.25, CacheWrite1h: 2.5},
+			Rate{Input: 2, Output: 7.5, CacheRead: 0.1, CacheWrite5m: 2.5, CacheWrite1h: 5},
+		},
+		"gpt-6-luna": {
+			Rate{Input: 0.1, Output: 0.5, CacheRead: 0.01, CacheWrite5m: 0.125, CacheWrite1h: 0.25},
+			Rate{Input: 0.2, Output: 0.75, CacheRead: 0.02, CacheWrite5m: 0.25, CacheWrite1h: 0.5},
+		},
+		"gpt-5.6-sol": {
+			Rate{Input: 5, Output: 30, CacheRead: 0.5, CacheWrite5m: 6.25, CacheWrite1h: 12.5},
+			Rate{Input: 10, Output: 45, CacheRead: 1, CacheWrite5m: 12.5, CacheWrite1h: 25},
+		},
+		"gpt-5.6-terra": {
+			Rate{Input: 2, Output: 12, CacheRead: 0.2, CacheWrite5m: 2.5, CacheWrite1h: 5},
+			Rate{Input: 4, Output: 18, CacheRead: 0.4, CacheWrite5m: 5, CacheWrite1h: 10},
+		},
+		"gpt-5.6-luna": {
+			Rate{Input: 0.2, Output: 1.2, CacheRead: 0.02, CacheWrite5m: 0.25, CacheWrite1h: 0.5},
+			Rate{Input: 0.4, Output: 1.8, CacheRead: 0.04, CacheWrite5m: 0.5, CacheWrite1h: 1},
+		},
 		"gpt-6-astra": {
 			Rate{Input: 10, Output: 50, CacheRead: 1, CacheWrite5m: 12.5, CacheWrite1h: 25},
 			Rate{Input: 20, Output: 75, CacheRead: 2, CacheWrite5m: 25, CacheWrite1h: 50},
@@ -142,5 +178,28 @@ func TestDefault_CodexRates(t *testing.T) {
 	}
 	if cost, known := tab.CostAt("codex", "codex-auto-review", time.Time{}, 1000, 1000, 1000, 1000, 1000, ""); cost != 0 || !known {
 		t.Errorf("codex/codex-auto-review cost = %v, %v; want 0, true (auto-review is free)", cost, known)
+	}
+}
+
+func TestDefault_GPT56SolPromoPeriod(t *testing.T) {
+	tab, err := LoadDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := Rate{Input: 5, Output: 30, CacheRead: 0.5, CacheWrite5m: 6.25, CacheWrite1h: 12.5}
+	promo := Rate{Input: 4, Output: 20, CacheRead: 0.4, CacheWrite5m: 5, CacheWrite1h: 10}
+	for day, want := range map[string]Rate{
+		"2026-08-20": list,
+		"2026-08-21": promo,
+		"2026-11-21": promo,
+		"2026-11-22": list,
+	} {
+		ts, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := tab.EffectiveRate("codex", "gpt-5.6-sol", ts, 1000, ""); !ok || got != want {
+			t.Errorf("codex/gpt-5.6-sol on %s = %+v (known %v), want %+v", day, got, ok, want)
+		}
 	}
 }

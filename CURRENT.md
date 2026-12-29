@@ -4,7 +4,7 @@
 
 **Goal:** Make claudit a local daemon (`claudit serve`) plus `watch` that a stranger can use to see what Claude Code and Codex agents did and what it cost, with numbers that say what they measure.
 
-**Last change:** released v2.1.1: module path is now github.com/kurofune/claudit/v2 (claudit-xwx), so go install gets v2 with Fable 5.2 / Mythos 5.2 prices.
+**Last change:** priced GPT-6.2 / 6.3, GPT-5.6, Claude 5.6 and Gemini 4 models in `internal/pricing/default.yaml` (claudit-wpv); not yet released (last tag v2.1.1). Gemini rates wait on an Antigravity reader.
 
 **Assumptions:**
 - Projects key on the session cwd's git repo root (`internal/project/`); a deleted cwd outside any surviving repo is its own `missing` bucket (DECISIONS).
@@ -17,4 +17,4 @@
 
 **Stop conditions:**
 - Claude Code or Codex changes the log schema → parser catch-up becomes the priority.
-- Anthropic or OpenAI publishes new model rates → refresh `internal/pricing/default.yaml` and cut a release.
+- Anthropic, OpenAI or Google publishes new model rates → refresh `internal/pricing/default.yaml` and cut a release.

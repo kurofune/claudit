@@ -5,7 +5,8 @@
 # (Fable 5.1 / Mythos 5.1 added then); Opus 5.5 added 2026-09-23; Sonnet 5.5
 # added and the full page re-checked 2026-10-02; Haiku 5.5 added 2026-10-23;
 # Sonnet 5.5 cache-read cut (2026-10-07) applied 2026-10-24; Fable 5.2 /
-# Mythos 5.2 added 2026-11-12. Entries
+# Mythos 5.2 added 2026-11-12; Opus 5.6 / Sonnet 5.6 added and the full page
+# re-checked 2026-12-28. Entries
 # are tagged with the date they were last checked — refresh those tags if you
 # re-check the page.
 #
@@ -15,10 +16,11 @@
 #   cache_write_1h = input * 2.00
 # Exceptions: Fable 5.2 and Mythos 5.2 ($0.20/MTok) and Fable 5.1 and
 # Mythos 5.1 ($0.25/MTok) price cache hits at 0.025x input, not 0.10x.
-# Opus 5.5 ($0.20/MTok) and Sonnet 5.5 ($0.10/MTok, from 2026-10-07) price cache hits at 0.05x input.
+# Opus 5.6 and Opus 5.5 ($0.20/MTok), Sonnet 5.6 ($0.10/MTok) and Sonnet 5.5
+# ($0.10/MTok, from 2026-10-07) price cache hits at 0.05x input.
 #
-# 1M-context-window pricing: Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5, Opus 5, Opus 4.6, Opus 4.7,
-# Opus 4.8, Sonnet 5.5, Sonnet 5, and Sonnet 4.6 include the full 1M context at *standard*
+# 1M-context-window pricing: Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.6, Opus 5.5, Opus 5, Opus 4.6, Opus 4.7,
+# Opus 4.8, Sonnet 5.6, Sonnet 5.5, Sonnet 5, and Sonnet 4.6 include the full 1M context at *standard*
 # rates — no premium tier. The "[1m]" suffix claudit may see in the wild is
 # just a context-mode marker, not a pricing tier, so we list those at the same
 # prices as their base model.
@@ -165,6 +167,34 @@ models:
     cache_write_5m_per_mtok: 12.50
     cache_write_1h_per_mtok: 20.00
 
+  # ── Opus 5.6 — $4 / $20 base, 0.05x cache reads (released 2026-12-21) ──
+  # Same card as Opus 5.5, fast mode included.
+  claude-opus-5-6:                  # verified 2026-12-28
+    input_per_mtok: 4.00
+    output_per_mtok: 20.00
+    cache_read_per_mtok: 0.20
+    cache_write_5m_per_mtok: 5.00
+    cache_write_1h_per_mtok: 8.00
+    fast:
+      input_per_mtok: 8.00
+      output_per_mtok: 40.00
+      cache_read_per_mtok: 0.40
+      cache_write_5m_per_mtok: 10.00
+      cache_write_1h_per_mtok: 16.00
+
+  "claude-opus-5-6[1m]":            # verified 2026-12-28 — 1M context bundled at standard rates
+    input_per_mtok: 4.00
+    output_per_mtok: 20.00
+    cache_read_per_mtok: 0.20
+    cache_write_5m_per_mtok: 5.00
+    cache_write_1h_per_mtok: 8.00
+    fast:
+      input_per_mtok: 8.00
+      output_per_mtok: 40.00
+      cache_read_per_mtok: 0.40
+      cache_write_5m_per_mtok: 10.00
+      cache_write_1h_per_mtok: 16.00
+
   # ── Opus 5.5 — $4 / $20 base, 0.05x cache reads ──
   # Cheaper than Opus 5 on every line; standard write ratios off the $4
   # input rate, but cache hits at 0.05x input ($0.20/MTok) instead of 0.10x.
@@ -282,6 +312,22 @@ models:
     cache_read_per_mtok: 0.50
     cache_write_5m_per_mtok: 6.25
     cache_write_1h_per_mtok: 10.00
+
+  # ── Sonnet 5.6 — $2 / $10 base, 0.05x cache reads (released 2026-12-21) ──
+  # Same card as Sonnet 5.5's current one; the page lists no fast mode.
+  claude-sonnet-5-6:                # verified 2026-12-28
+    input_per_mtok: 2.00
+    output_per_mtok: 10.00
+    cache_read_per_mtok: 0.10
+    cache_write_5m_per_mtok: 2.50
+    cache_write_1h_per_mtok: 4.00
+
+  "claude-sonnet-5-6[1m]":          # verified 2026-12-28 — 1M context bundled at standard rates
+    input_per_mtok: 2.00
+    output_per_mtok: 10.00
+    cache_read_per_mtok: 0.10
+    cache_write_5m_per_mtok: 2.50
+    cache_write_1h_per_mtok: 4.00
 
   # ── Sonnet 5.5 — $2 / $10 base, 0.05x cache reads ──
   # Same rate card as Sonnet 5 until 2026-10-06. On 2026-10-07 cache hits
@@ -472,7 +518,8 @@ models:
 providers:
   # Codex (OpenAI). Every rate is copied from OpenAI's pricing page,
   # https://platform.openai.com/docs/pricing (it now redirects to
-  # https://developers.openai.com/api/docs/pricing), fetched 2026-10-31:
+  # https://developers.openai.com/api/docs/pricing), on the date each entry
+  # carries (the whole page was last re-checked 2026-12-28):
   # the Standard tier card, short-context (≤272K input tokens) rates at the
   # top level and long-context (>272K input tokens) rates under long_prompt.
   #
@@ -499,6 +546,62 @@ providers:
   # and stays in the unknown-models warning.
   codex:
     models:
+      gpt-6.3-astra:                # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $8 / $40
+        input_per_mtok: 8.00
+        output_per_mtok: 40.00
+        cache_read_per_mtok: 0.40
+        cache_write_5m_per_mtok: 10.00
+        cache_write_1h_per_mtok: 20.00
+        long_prompt:                # >272K input tokens — Standard long context $16 / $60
+          threshold_tokens: 272000
+          input_per_mtok: 16.00
+          output_per_mtok: 60.00
+          cache_read_per_mtok: 0.80
+          cache_write_5m_per_mtok: 20.00
+          cache_write_1h_per_mtok: 40.00
+
+      gpt-6.2-astra:                # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $8 / $40
+        input_per_mtok: 8.00
+        output_per_mtok: 40.00
+        cache_read_per_mtok: 0.40
+        cache_write_5m_per_mtok: 10.00
+        cache_write_1h_per_mtok: 20.00
+        long_prompt:                # >272K input tokens — Standard long context $16 / $60
+          threshold_tokens: 272000
+          input_per_mtok: 16.00
+          output_per_mtok: 60.00
+          cache_read_per_mtok: 0.80
+          cache_write_5m_per_mtok: 20.00
+          cache_write_1h_per_mtok: 40.00
+
+      gpt-6.2-sol:                  # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $2 / $10
+        input_per_mtok: 2.00
+        output_per_mtok: 10.00
+        cache_read_per_mtok: 0.10
+        cache_write_5m_per_mtok: 2.50
+        cache_write_1h_per_mtok: 5.00
+        long_prompt:                # >272K input tokens — Standard long context $4 / $15
+          threshold_tokens: 272000
+          input_per_mtok: 4.00
+          output_per_mtok: 15.00
+          cache_read_per_mtok: 0.20
+          cache_write_5m_per_mtok: 5.00
+          cache_write_1h_per_mtok: 10.00
+
+      gpt-6.1-terra:                # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $1 / $5
+        input_per_mtok: 1.00
+        output_per_mtok: 5.00
+        cache_read_per_mtok: 0.05
+        cache_write_5m_per_mtok: 1.25
+        cache_write_1h_per_mtok: 2.50
+        long_prompt:                # >272K input tokens — Standard long context $2 / $7.50
+          threshold_tokens: 272000
+          input_per_mtok: 2.00
+          output_per_mtok: 7.50
+          cache_read_per_mtok: 0.10
+          cache_write_5m_per_mtok: 2.50
+          cache_write_1h_per_mtok: 5.00
+
       gpt-6-astra:                  # https://platform.openai.com/docs/pricing fetched 2026-10-31 — Standard $10 / $50
         input_per_mtok: 10.00
         output_per_mtok: 50.00
@@ -541,6 +644,86 @@ providers:
           cache_write_5m_per_mtok: 5.00
           cache_write_1h_per_mtok: 10.00
 
+      gpt-6-luna:                   # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $0.10 / $0.50
+        input_per_mtok: 0.10
+        output_per_mtok: 0.50
+        cache_read_per_mtok: 0.01
+        cache_write_5m_per_mtok: 0.125
+        cache_write_1h_per_mtok: 0.25
+        long_prompt:                # >272K input tokens — Standard long context $0.20 / $0.75
+          threshold_tokens: 272000
+          input_per_mtok: 0.20
+          output_per_mtok: 0.75
+          cache_read_per_mtok: 0.02
+          cache_write_5m_per_mtok: 0.25
+          cache_write_1h_per_mtok: 0.50
+
+      gpt-5.6-sol:                  # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $5 / $30
+        # Promotional $4 / $20 from 2026-08-21 "at least through November 21,
+        # 2026" (https://developers.openai.com/api/docs/changelog). OpenAI
+        # gives no end date; the page shows $5 / $30 again, so the promo is
+        # taken to end 2026-11-21. Its $0.40 cached-input rate is from press
+        # coverage and its write rates are the card's 1.25x / 2.5x ratios.
+        # long_prompt has no history, so promo-period turns over 272K input
+        # tokens price at the current long-context card.
+        input_per_mtok: 5.00
+        output_per_mtok: 30.00
+        cache_read_per_mtok: 0.50
+        cache_write_5m_per_mtok: 6.25
+        cache_write_1h_per_mtok: 12.50
+        rates:
+          - until: 2026-08-20
+            input_per_mtok: 5.00
+            output_per_mtok: 30.00
+            cache_read_per_mtok: 0.50
+            cache_write_5m_per_mtok: 6.25
+            cache_write_1h_per_mtok: 12.50
+          - until: 2026-11-21
+            input_per_mtok: 4.00
+            output_per_mtok: 20.00
+            cache_read_per_mtok: 0.40
+            cache_write_5m_per_mtok: 5.00
+            cache_write_1h_per_mtok: 10.00
+        long_prompt:                # >272K input tokens — Standard long context $10 / $45
+          threshold_tokens: 272000
+          input_per_mtok: 10.00
+          output_per_mtok: 45.00
+          cache_read_per_mtok: 1.00
+          cache_write_5m_per_mtok: 12.50
+          cache_write_1h_per_mtok: 25.00
+
+      gpt-5.6-terra:                # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $2 / $12
+        # Cut 20% on 2026-07-30; OpenAI publishes no earlier dollar rates, so
+        # turns before that date price at the current, lower card.
+        input_per_mtok: 2.00
+        output_per_mtok: 12.00
+        cache_read_per_mtok: 0.20
+        cache_write_5m_per_mtok: 2.50
+        cache_write_1h_per_mtok: 5.00
+        long_prompt:                # >272K input tokens — Standard long context $4 / $18
+          threshold_tokens: 272000
+          input_per_mtok: 4.00
+          output_per_mtok: 18.00
+          cache_read_per_mtok: 0.40
+          cache_write_5m_per_mtok: 5.00
+          cache_write_1h_per_mtok: 10.00
+
+      gpt-5.6-luna:                 # https://platform.openai.com/docs/pricing fetched 2026-12-28 — Standard $0.20 / $1.20
+        # Cut 80% on 2026-07-30; OpenAI publishes no earlier dollar rates, so
+        # turns before that date price at the current, lower card.
+        input_per_mtok: 0.20
+        output_per_mtok: 1.20
+        cache_read_per_mtok: 0.02
+        cache_write_5m_per_mtok: 0.25
+        cache_write_1h_per_mtok: 0.50
+        long_prompt:                # >272K input tokens — Standard long context $0.40 / $1.80
+          threshold_tokens: 272000
+          input_per_mtok: 0.40
+          output_per_mtok: 1.80
+          cache_read_per_mtok: 0.04
+          cache_write_5m_per_mtok: 0.50
+          cache_write_1h_per_mtok: 1.00
+
       gpt-5.5:                      # https://platform.openai.com/docs/pricing fetched 2026-10-31 — Standard $5 / $30 (<272K context)
         # The page lists no cache-write charge ("-") for gpt-5.5.
         input_per_mtok: 5.00
@@ -562,5 +745,55 @@ providers:
         input_per_mtok: 0
         output_per_mtok: 0
         cache_read_per_mtok: 0
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+
+  # Antigravity (Google). Every rate is copied from Google's Gemini API
+  # pricing page, https://ai.google.dev/gemini-api/docs/pricing (it redirects
+  # to https://aistudio.google.com/docs/pricing), fetched 2026-12-28: the paid
+  # Standard tier. Output includes thinking tokens; the page lists no
+  # prompt-length tier. claudit has no Antigravity log reader yet, so these
+  # price nothing until a Source emits turns with provider antigravity.
+  #
+  # Cache writes carry 0: Gemini caching is implicit with no write surcharge
+  # today. Google has announced a 1.25x-input write charge on Gemini 4 models
+  # from 2027-01-12 (https://ai.google.dev/gemini-api/docs/caching); once it is
+  # live, set the write fields and keep today's card as a rates: period.
+  antigravity:
+    models:
+      gemini-4-carbon:              # https://ai.google.dev/gemini-api/docs/pricing fetched 2026-12-28 — Standard $4 / $20
+        # Introductory $2 / $10 through 2026-11-30
+        # (https://ai.google.dev/gemini-api/docs/changelog), cached at 0.05x.
+        input_per_mtok: 4.00
+        output_per_mtok: 20.00
+        cache_read_per_mtok: 0.20
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+        rates:
+          - until: 2026-11-30
+            input_per_mtok: 2.00
+            output_per_mtok: 10.00
+            cache_read_per_mtok: 0.10
+            cache_write_5m_per_mtok: 0
+            cache_write_1h_per_mtok: 0
+
+      gemini-4-neon:                # https://ai.google.dev/gemini-api/docs/pricing fetched 2026-12-28 — Standard $3 / $15
+        input_per_mtok: 3.00
+        output_per_mtok: 15.00
+        cache_read_per_mtok: 0.15
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+
+      gemini-4-hydrogen:            # https://ai.google.dev/gemini-api/docs/pricing fetched 2026-12-28 — Standard $1.50 / $7.50
+        input_per_mtok: 1.50
+        output_per_mtok: 7.50
+        cache_read_per_mtok: 0.075
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+
+      gemini-helium:                # https://ai.google.dev/gemini-api/docs/pricing fetched 2026-12-28 — Standard $1.50 / $7.50
+        input_per_mtok: 1.50
+        output_per_mtok: 7.50
+        cache_read_per_mtok: 0.075
         cache_write_5m_per_mtok: 0
         cache_write_1h_per_mtok: 0
