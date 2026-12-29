@@ -45,7 +45,7 @@ func TestParseFile_TurnsCarryModelUsageAndTheirPrompt(t *testing.T) {
 	})
 	res := parsed(t, path)
 
-	if len(res.UserMessages) != 1 || res.UserMessages[0].Text != "fix it" || res.UserMessages[0].CWD != "/p/app" {
+	if len(res.UserMessages) != 1 || res.UserMessages[0].Text != "fix it" || res.UserMessages[0].CWD != filepath.FromSlash("/p/app") {
 		t.Fatalf("prompts = %+v, want the person's own words", res.UserMessages)
 	}
 	if len(res.Turns) != 2 {
@@ -53,7 +53,7 @@ func TestParseFile_TurnsCarryModelUsageAndTheirPrompt(t *testing.T) {
 	}
 	want := parse.Turn{
 		Provider: "antigravity", SessionID: "conv", MessageID: "r1", UUID: "conv:1", ParentUUID: res.UserMessages[0].UUID,
-		Timestamp: second(1), EndTimestamp: second(2), CWD: "/p/app", Model: "gemini-4-neon", SourceFile: path,
+		Timestamp: second(1), EndTimestamp: second(2), CWD: filepath.FromSlash("/p/app"), Model: "gemini-4-neon", SourceFile: path,
 		Usage: parse.Usage{InputTokens: 100, OutputTokens: 20}, Text: "On it.", Thinking: "hm",
 	}
 	if !reflect.DeepEqual(res.Turns[0], want) {
@@ -110,7 +110,7 @@ func TestParseFile_ToolCallsJoinTheReplyThatMadeThem(t *testing.T) {
 	}
 	wantUses := []use{
 		{"c-ok", "Bash", "go test ./..."}, {"c-exit", "Bash", "false"}, {"c-cleared", "Bash", "ls -la"},
-		{"c-read", "Read", "/p/my app/main.go"}, {"c-edit", "Edit", "/p/a.go"}, {"c-error", "WebSearch", `{"query":"gemini"}`},
+		{"c-read", "Read", filepath.FromSlash("/p/my app/main.go")}, {"c-edit", "Edit", "/p/a.go"}, {"c-error", "WebSearch", `{"query":"gemini"}`},
 		{"c-running", "generate_image", `{"Name":"x"}`},
 	}
 	if !reflect.DeepEqual(uses, wantUses) {
