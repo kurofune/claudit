@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/kurofune/claudit)](https://github.com/kurofune/claudit/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Audit your coding-agent sessions (Claude Code and Codex) — what your agents actually did, and what it cost.
+Audit your coding-agent sessions (Claude Code, Codex and Antigravity) — what your agents actually did, and what it cost.
 
 ![claudit session page: header and story](docs/images/claudit-agents.png)
 
-claudit is a local web app over the `.jsonl` session logs your coding agents write: Claude Code's under `~/.claude/projects/` (`--root` to override) and Codex's rollouts under `$CODEX_HOME/sessions`, else `~/.codex/sessions` (`--codex-root` to override, or `--codex-root=""` to leave Codex out). Run `claudit serve` and open the dashboard in your browser: it re-reads the logs as new turns land and shows where the money went — by project, model, tool, subagent, and individual user prompt.
+claudit is a local web app over the session logs your coding agents write: Claude Code's under `~/.claude/projects/` (`--root` to override), Codex's rollouts under `$CODEX_HOME/sessions`, else `~/.codex/sessions` (`--codex-root` to override, or `--codex-root=""` to leave Codex out), and the conversations of Antigravity, Google's Gemini agent, under `~/.gemini/antigravity-cli/conversations` and T3 Code's own Antigravity folders (`--antigravity-root`, the same way). `claudit watch` reads Claude Code's logs only. Run `claudit serve` and open the dashboard in your browser: it re-reads the logs as new turns land and shows where the money went — by project, model, tool, subagent, and individual user prompt.
 
 Its centrepiece is the **Agents** view: every session in the window, grouped by what it was asked to do, and for each one a page that reads like a CI log — every prompt, agent message, command and sub-agent, with the session's cost, failures and what is worth a look. See [The Agents view](#the-agents-view). It is built for big logs. Pages open at once and read only the logs their date range needs; pick a wider range and claudit reads the older ones then. What it has read it keeps in a local cache, so the next start reads only what is new. On about 110 GB of logs the first ever start takes around 20 seconds and later ones around 2.
 

@@ -109,7 +109,7 @@
  * @property {string} cwd
  * @property {string} [project]         resolved project name (git repo root's basename, or a fallback bucket)
  * @property {string} entrypoint        "cli" | "sdk-cli" | ""
- * @property {string} provider          "claude-code" | "codex"
+ * @property {string} provider          "claude-code" | "codex" | "antigravity"
  * @property {string} started_at        RFC3339
  * @property {string} ended_at          RFC3339
  * @property {number} cost_usd
@@ -155,7 +155,7 @@
  * @property {string} title             first line of the first real prompt, ≤200 runes
  * @property {string} outcome           first line of the main agent's last message, ≤200 runes
  * @property {string} project
- * @property {string} provider          "claude-code" | "codex"
+ * @property {string} provider          "claude-code" | "codex" | "antigravity"
  * @property {string} model             the model that ran the most turns
  * @property {number} cost_usd
  * @property {number} duration_ms

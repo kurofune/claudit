@@ -7,7 +7,6 @@ import (
 
 	"github.com/kurofune/claudit/v2/internal/agentflow"
 	"github.com/kurofune/claudit/v2/internal/parse"
-	"github.com/kurofune/claudit/v2/internal/parse/codex"
 	"github.com/kurofune/claudit/v2/internal/provider"
 )
 
@@ -95,18 +94,11 @@ func (s *Server) handleAPIAgentsFull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	f, err := provider.OpenLog(sourceFile)
+	detail, ok, err := provider.FindToolUseDetail(prov, sourceFile, toolID)
 	if err != nil {
 		http.Error(w, "open failed", http.StatusInternalServerError)
 		return
 	}
-	defer func() { _ = f.Close() }()
-
-	findDetail := parse.FindToolUseDetail
-	if prov == parse.ProviderCodex {
-		findDetail = codex.FindToolUseDetail
-	}
-	detail, ok := findDetail(f, toolID)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -144,20 +136,12 @@ func (s *Server) serveAgentsFullTurn(w http.ResponseWriter, r *http.Request, sna
 		return
 	}
 
-	f, err := provider.OpenLog(src.File)
+	texts, err := provider.FindTexts(src.Provider, src.File, parse.TextRequest{Turns: map[string]bool{turnUUID: true}})
 	if err != nil {
 		http.Error(w, "open failed", http.StatusInternalServerError)
 		return
 	}
-	defer func() { _ = f.Close() }()
-
-	var detail parse.TurnTextDetail
-	var ok bool
-	if src.Provider == parse.ProviderCodex {
-		detail, ok = codex.FindTurnText(f, src.File, turnUUID)
-	} else {
-		detail, ok = parse.FindTurnText(f, turnUUID)
-	}
+	detail, ok := texts.Turns[turnUUID]
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -174,17 +158,9 @@ func (s *Server) serveAgentsFullTurn(w http.ResponseWriter, r *http.Request, sna
 	}
 }
 
-// readLogText reads the whole text want names back from one session log
-// with the parser of the provider that wrote it; a log that cannot be
-// opened yields nothing, so its snippets stand.
+// readLogText reads the whole text want names back from one session log; what
+// a log that cannot be read leaves out keeps its snippets.
 func readLogText(src agentflow.LogSource, want parse.TextRequest) parse.FullTexts {
-	f, err := provider.OpenLog(src.File)
-	if err != nil {
-		return parse.NewFullTexts()
-	}
-	defer func() { _ = f.Close() }()
-	if src.Provider == parse.ProviderCodex {
-		return codex.FindTexts(f, src.File, want)
-	}
-	return parse.FindTexts(f, want)
+	texts, _ := provider.FindTexts(src.Provider, src.File, want)
+	return texts
 }

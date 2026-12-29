@@ -203,6 +203,7 @@ func TestParseQuery_Provider(t *testing.T) {
 		{raw: "claude-code", want: "claude-code"},
 		{raw: "codex", want: "codex"},
 		{raw: " codex ", want: "codex"},
+		{raw: "antigravity", want: "antigravity"},
 		{raw: "gemini", wantErr: true},
 		{raw: "Codex", wantErr: true},
 	} {

@@ -346,11 +346,11 @@
                      margin-top: var(--s-2); }
   .provider-filter-label { font-size: var(--t-1); color: var(--muted);
                            text-transform: uppercase; letter-spacing: 0.04em; }
-  .provider-opts { display: inline-flex; align-self: flex-start;
+  .provider-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px;
                    border: 1px solid var(--border); border-radius: var(--r-sm);
-                   background: var(--surface); overflow: hidden; }
-  .provider-opt { position: relative; cursor: pointer; }
-  .provider-opt + .provider-opt { border-left: 1px solid var(--border); }
+                   background: var(--border); overflow: hidden; }
+  .provider-opt { position: relative; cursor: pointer; text-align: center;
+                  background: var(--surface); }
   .provider-opt input { position: absolute; opacity: 0; width: 1px; height: 1px;
                         margin: 0; pointer-events: none; }
   .provider-opt span { display: block; padding: 3px 8px; font-size: var(--t-2);
@@ -366,13 +366,13 @@
 
   /* Overview: one tile per provider. */
   .provider-tiles { display: grid; gap: var(--s-3); margin: var(--s-3) 0;
-                    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+                    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
   .provider-tile {
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r-lg); padding: var(--s-3) var(--s-4);
     box-shadow: var(--shadow-sm);
   }
-  .provider-tile-head { display: flex; align-items: baseline; gap: var(--s-2); }
+  .provider-tile-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
   .provider-tile-name { font-weight: 700; color: var(--ink); }
   .provider-tile-share { margin-left: auto; font-variant-numeric: tabular-nums;
                          color: var(--ink-2); }
@@ -391,6 +391,10 @@
   .s-provider-codex {
     color: var(--accent-2);
     border-color: color-mix(in oklch, var(--accent-2) 35%, var(--border));
+  }
+  .s-provider-antigravity {
+    color: var(--c-2);
+    border-color: color-mix(in oklch, var(--c-2) 35%, var(--border));
   }
   .nav-list { display: flex; flex-direction: column; gap: 2px;
               list-style: none; margin: 0; padding: 0; }
@@ -1612,7 +1616,7 @@
   }
 
   /* Provider badge — the small uppercase pill naming the session's
-     provider (Claude Code / Codex) in the Sessions list rows and the
+     provider (Claude Code / Codex / Antigravity) in the Sessions list rows and the
      session header. */
   .s-entry {
     flex: none;
@@ -1832,6 +1836,7 @@
     padding: 2px 6px; border-radius: var(--r-pill); border: 1px solid var(--border);
     text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-2); background: var(--surface-2);
   }
+  .sl-provider.s-provider-antigravity { color: var(--c-2); border-color: color-mix(in oklch, var(--c-2) 35%, var(--border)); }
   .sl-provider.s-provider-codex { color: var(--accent-2); border-color: color-mix(in oklch, var(--accent-2) 35%, var(--border)); }
   .sl-cost { text-align: right; color: var(--ink); }
   .sl-turns, .sl-dur { text-align: right; }

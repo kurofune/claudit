@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"encoding/json"
 	"hash/fnv"
 	"time"
 )
@@ -9,6 +10,29 @@ import (
 // ToolUse's Detail carries ("git status", "go test"), so another provider's
 // shell tool buckets the same way.
 func BashPattern(cmd string) string { return bashPattern(cmd) }
+
+// NewToolUse builds the ToolUse for a call whose name and input are in Claude
+// Code's form, whoever wrote the log.
+func NewToolUse(id, name string, input json.RawMessage) ToolUse {
+	tu := ToolUse{ID: id, Name: name}
+	if len(input) > 0 && (name == "Skill" || name == "SlashCommand" || name == "Agent") {
+		var in rawSkillInput
+		if err := json.Unmarshal(input, &in); err == nil {
+			tu.SkillName = in.Skill
+			tu.SlashCommand = in.Command
+			tu.SubagentType = in.SubagentType
+		}
+	}
+	tu.Detail = extractDetail(name, input)
+	tu.Input = extractToolInput(name, input)
+	tu.InputKey = ToolInputKey(input)
+	return tu
+}
+
+// ToolInputText is the text NewToolUse cuts to a snippet for ToolUse.Input.
+func ToolInputText(name string, input json.RawMessage) string {
+	return extractToolInputFull(name, input)
+}
 
 // ToolInputSnippet bounds a tool call's input to the snippet ToolUse.Input
 // retains.

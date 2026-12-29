@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kurofune/claudit/v2/internal/corpus"
 	"github.com/kurofune/claudit/v2/internal/pricing"
@@ -44,12 +45,34 @@ func codexRootFlag(fs *flag.FlagSet) *string {
 	return fs.String("codex-root", defaultCodexRoot(), "Codex sessions directory to watch beside --root (defaults to $CODEX_HOME/sessions or ~/.codex/sessions; empty string disables)")
 }
 
+// defaultAntigravityRoots are where Antigravity keeps conversations: its CLI's
+// own directory and the ones T3 Code runs it in.
+func defaultAntigravityRoots() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return strings.Join([]string{
+		filepath.Join(home, ".gemini", "antigravity-cli", "conversations"),
+		filepath.Join(home, ".t3", "userdata", "providers", "antigravity", "*", "antigravity-acp", "conversations"),
+	}, string(filepath.ListSeparator))
+}
+
+// antigravityRootFlag registers --antigravity-root on fs, defaulting to
+// defaultAntigravityRoots.
+func antigravityRootFlag(fs *flag.FlagSet) *string {
+	return fs.String("antigravity-root", defaultAntigravityRoots(), "Antigravity (Gemini) conversation directories to watch beside --root, separated by "+string(filepath.ListSeparator)+", * allowed (empty string disables)")
+}
+
 // newServeCache is the corpus serve polls: the Claude Code projects root and,
-// unless codexRoot is empty, the Codex sessions root.
-func newServeCache(root, codexRoot string) *corpus.Cache {
+// unless empty, the Codex sessions root and the Antigravity ones.
+func newServeCache(root, codexRoot, antigravityRoots string) *corpus.Cache {
 	sources := []provider.Source{provider.NewClaudeCode(root)}
 	if codexRoot != "" {
 		sources = append(sources, provider.NewCodex(codexRoot))
+	}
+	if roots := filepath.SplitList(antigravityRoots); len(roots) > 0 {
+		sources = append(sources, provider.NewAntigravity(roots...))
 	}
 	return corpus.New(sources...)
 }

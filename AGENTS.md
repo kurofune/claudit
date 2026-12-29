@@ -1,6 +1,6 @@
 # claudit
 
-Go tool that audits coding-agent session logs (Claude Code, Codex) — what the agents did (Agents trace view) and what it cost — as a local web app (`claudit serve`, bare `claudit`) plus the `claudit watch` TUI.
+Go tool that audits coding-agent session logs (Claude Code, Codex, Antigravity) — what the agents did (Agents trace view) and what it cost — as a local web app (`claudit serve`, bare `claudit`) plus the `claudit watch` TUI.
 
 ## Agent skills
 

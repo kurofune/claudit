@@ -720,3 +720,12 @@ func TestContextCostByTurn_CarryingTurnGetsTheWriteCost(t *testing.T) {
 		t.Errorf("per-turn sum = %v, want session WriteCostUSD %v", sum, want)
 	}
 }
+
+// TestContextCost_AntigravityUncachedInputIsTheWrite: Antigravity reports no
+// cache writes either, so its turns are walked as Codex's are.
+func TestContextCost_AntigravityUncachedInputIsTheWrite(t *testing.T) {
+	c := contextTurn{provider: parse.ProviderAntigravity, usage: parse.Usage{InputTokens: 500, CacheReadTokens: 9_000}}
+	if tokens, usd := addedContext(c, pricing.Rate{Input: 3, CacheRead: 0.15}); tokens != 500 || usd != 3.0/1e6 {
+		t.Errorf("added = %d tokens at %g, want 500 at the input rate", tokens, usd)
+	}
+}

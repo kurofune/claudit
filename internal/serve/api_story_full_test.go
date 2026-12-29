@@ -38,7 +38,9 @@ type storyPageWire struct {
 	} `json:"prompts"`
 	Steps    []storyStepWire `json:"steps"`
 	Children []struct {
-		Steps []storyStepWire `json:"steps"`
+		AgentType       string          `json:"agent_type"`
+		ParentToolUseID string          `json:"parent_tool_use_id"`
+		Steps           []storyStepWire `json:"steps"`
 	} `json:"children"`
 }
 

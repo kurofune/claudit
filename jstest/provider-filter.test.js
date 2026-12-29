@@ -9,7 +9,7 @@ import {
 
 test('PROVIDERS lists All, Claude Code and Codex in that order', () => {
   assert.deepEqual(PROVIDERS.map(p => [p.id, p.label]),
-    [['all', 'All'], ['claude-code', 'Claude Code'], ['codex', 'Codex']]);
+    [['all', 'All'], ['claude-code', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']]);
 });
 
 test('providerFromSearch reads the provider key', () => {
@@ -45,6 +45,7 @@ test('parse and serialize round-trip every option', () => {
 test('providerLabel names each provider; unknown ids pass through', () => {
   assert.equal(providerLabel('claude-code'), 'Claude Code');
   assert.equal(providerLabel('codex'), 'Codex');
+  assert.equal(providerLabel('antigravity'), 'Antigravity');
   assert.equal(providerLabel('other'), 'other');
 });
 
@@ -74,6 +75,7 @@ test('shareText rounds to one decimal and the tiles sum to 100%', () => {
 test('emptyProviderText names the provider and where claudit reads it', () => {
   assert.equal(emptyProviderText('codex'), 'No Codex sessions in this range (claudit reads ~/.codex/sessions)');
   assert.equal(emptyProviderText('claude-code'), 'No Claude Code sessions in this range (claudit reads ~/.claude/projects)');
+  assert.match(emptyProviderText('antigravity'), /^No Antigravity sessions in this range \(claudit reads ~\/\.gemini/);
   assert.equal(emptyProviderText('all'), '');
 });
 

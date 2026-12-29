@@ -72,11 +72,11 @@ func parseQuery(v url.Values, now time.Time) (Query, error) {
 
 	if s, ok := lookupTrim(v, "provider"); ok && s != "" {
 		switch s {
-		case parse.ProviderClaudeCode, parse.ProviderCodex:
+		case parse.ProviderClaudeCode, parse.ProviderCodex, parse.ProviderAntigravity:
 			q.Filter.Provider = s
 		case "all":
 		default:
-			return q, fmt.Errorf("?provider: must be one of all|%s|%s, got %q", parse.ProviderClaudeCode, parse.ProviderCodex, s)
+			return q, fmt.Errorf("?provider: must be one of all|%s|%s|%s, got %q", parse.ProviderClaudeCode, parse.ProviderCodex, parse.ProviderAntigravity, s)
 		}
 	}
 

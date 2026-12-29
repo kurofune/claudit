@@ -186,7 +186,7 @@ export const failedEditsOf = (/** @type {SessionIndexRow} */ r) => r.failed_edit
 // never applied: the failures that mean something.
 export const endedFailing = (/** @type {SessionIndexRow} */ r) => failingChecksOf(r).length > 0 || failedEditsOf(r) > 0;
 const compactionsOf = (/** @type {SessionIndexRow} */ r) => r.compactions || 0;
-const isCodex = (/** @type {SessionIndexRow} */ r) => r.provider === 'codex';
+const isOtherProvider = (/** @type {SessionIndexRow} */ r) => !!r.provider && r.provider !== 'claude-code';
 
 // failureBadge is a row's badge text: its first failing check's label and
 // "failed", else how many edits never applied, else ''.
@@ -236,13 +236,13 @@ export function modelShort(model) {
  * @property {number} total          sum of cost_usd
  * @property {number|null} median    middle cost_usd (mean of the two middles); null for one run
  * @property {[string, number][]} models  modelShort name and run count, most runs first
- * @property {boolean} apiEquivalent the family has a Codex run
+ * @property {boolean} apiEquivalent the family has a run of another provider than Claude Code
  * @property {string} text           "N runs · $total · median $M · 102 Fable, 79 Opus"
  */
 
 // familyStats is a family header's numbers: its runs, total and median
-// cost and model mix. The total is called API-equivalent when a Codex run
-// is among them; the text carries the label after the total.
+// cost and model mix. The total is called API-equivalent when a run of
+// another provider than Claude Code is among them; the text carries the label after the total.
 /** @param {SessionIndexRow[]} rows @returns {FamilyStats} */
 export function familyStats(rows) {
   const costs = rows.map(cost).sort((a, b) => a - b);
@@ -258,7 +258,7 @@ export function familyStats(rows) {
   }
   const models = /** @type {[string, number][]} */ ([...counts])
     .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]));
-  const apiEquivalent = rows.some(isCodex);
+  const apiEquivalent = rows.some(isOtherProvider);
   const parts = [plural(runs, 'run'), fmtMoney(total) + (apiEquivalent ? ' API-equivalent' : '')];
   if (median != null) parts.push(`median ${fmtMoney(median)}`);
   const mix = runs === 1 ? models.map(m => m[0]).join(', ') : models.map(([m, n]) => `${fmtNum(n)} ${m}`).join(', ');
@@ -269,14 +269,15 @@ export function familyStats(rows) {
 // topSentence is the list's opening line: how many sessions the window
 // holds and what they cost, then how many ended with a failing check and
 // how many had edits that never applied, each dropped when none did. The
-// dollars are called API-equivalent when a Codex row is among them.
+// dollars are called API-equivalent when a row of another provider than
+// Claude Code is among them.
 /** @param {SessionIndexRow[]} rows @param {string} window */
 export function topSentence(rows, window) {
   const total = rows.reduce((a, r) => a + cost(r), 0);
   const checks = rows.filter(r => failingChecksOf(r).length > 0).length;
   const edits = rows.filter(r => failedEditsOf(r) > 0).length;
   const where = windowPhrase(window);
-  const label = rows.some(isCodex) ? ' API-equivalent' : '';
+  const label = rows.some(isOtherProvider) ? ' API-equivalent' : '';
   let text = `${plural(rows.length, 'session')} ${where}, ${fmtMoney(total)}${label}.`;
   if (checks) text += ` ${fmtNum(checks)} ended with a failing check (go test, build, commit…).`;
   if (edits) text += ` ${fmtNum(edits)} had edits that never applied.`;

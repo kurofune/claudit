@@ -12,17 +12,19 @@ export const PROVIDERS = [
   { id: 'all', label: 'All' },
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
+  { id: 'antigravity', label: 'Antigravity' },
 ];
 
 // Where each provider's sessions come from, for the empty states.
 const SOURCES = {
   'claude-code': '~/.claude/projects',
   codex: '~/.codex/sessions',
+  antigravity: '~/.gemini/antigravity-cli/conversations and T3 Code’s Antigravity folders',
 };
 
 const KEY = 'provider';
 
-/** @param {string} search @returns {string} 'all' | 'claude-code' | 'codex' */
+/** @param {string} search @returns {string} 'all' | 'claude-code' | 'codex' | 'antigravity' */
 export function providerFromSearch(search) {
   const v = new URLSearchParams(search).get(KEY) || '';
   return PROVIDERS.some(p => p.id === v && v !== 'all') ? v : 'all';

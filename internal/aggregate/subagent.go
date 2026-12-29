@@ -13,6 +13,9 @@ import (
 func NewMemoizedSubagentLookup() SubagentLookup {
 	var cache sync.Map
 	return func(t parse.Turn) (string, string) {
+		if t.Subagent != nil {
+			return t.Subagent.AgentType, t.Subagent.Description
+		}
 		if !parse.IsSubagentFile(t.SourceFile) {
 			return "", ""
 		}

@@ -8,6 +8,8 @@ package render
 import (
 	"bytes"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -18,7 +20,7 @@ import (
 )
 
 // header opens every prompt: who it is for and what claudit measured.
-const header = `You are the coding agent working in this repository (Claude Code or Codex). claudit, an audit of this machine's coding-agent session logs (Claude Code, Codex), ranked the tool output that costs the most to keep in context. A tool result stays in context and is re-read from the prompt cache on every later turn until the session ends or compacts, so a large result is paid for many times over.
+const header = `You are the coding agent working in this repository (Claude Code, Codex or Antigravity). claudit, an audit of this machine's coding-agent session logs (Claude Code, Codex, Antigravity), ranked the tool output that costs the most to keep in context. A tool result stays in context and is re-read from the prompt cache on every later turn until the session ends or compacts, so a large result is paid for many times over.
 
 `
 
@@ -149,15 +151,19 @@ func (l levers) list() string {
 // and CLI levers are labelled. Examples with no provider predate the
 // provider seam and count as Claude Code, as does an empty list.
 func providerData(examples []aggregate.ContextExample) map[string]any {
-	var claude, codex bool
+	var claude, others bool
+	agents := map[string]bool{}
 	for _, e := range examples {
-		if e.Provider == parse.ProviderCodex {
-			codex = true
-		} else {
+		switch e.Provider {
+		case parse.ProviderCodex:
+			agents["Codex"], others = true, true
+		case parse.ProviderAntigravity:
+			agents["Antigravity"], others = true, true
+		default:
 			claude = true
 		}
 	}
-	if !codex {
+	if !others {
 		claude = true
 	}
 	d := map[string]any{
@@ -169,12 +175,12 @@ func providerData(examples []aggregate.ContextExample) map[string]any {
 		"cli_lever":           "a CLI flag",
 	}
 	switch {
-	case claude && codex:
-		d["instruction_file"] = "CLAUDE.md (Claude Code) and AGENTS.md (Codex)"
+	case claude && others:
+		d["instruction_file"] = "CLAUDE.md (Claude Code) and AGENTS.md (" + strings.Join(slices.Sorted(maps.Keys(agents)), ", ") + ")"
 		d["instruction_files"] = "CLAUDE.md, AGENTS.md"
 		d["hook_label"] = " (Claude Code only)"
 		d["cli_lever"] = "a CLI flag or wrapper script"
-	case codex:
+	case others:
 		d["instruction_article"] = "an"
 		d["instruction_file"] = "AGENTS.md"
 		d["instruction_files"] = "AGENTS.md"

@@ -107,3 +107,10 @@ func TestMemoizedSubagentLookup_ConcurrentCalls(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestMemoizedSubagentLookup_TurnCarriesItsOwnMeta(t *testing.T) {
+	turn := parse.Turn{SourceFile: "/x/conv.db", Subagent: &parse.SubagentMeta{AgentType: "research", Description: "Reviewer"}}
+	if agentType, desc := NewMemoizedSubagentLookup()(turn); agentType != "research" || desc != "Reviewer" {
+		t.Errorf("lookup = %q, %q, want research, Reviewer", agentType, desc)
+	}
+}

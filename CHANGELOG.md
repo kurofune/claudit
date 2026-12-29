@@ -8,6 +8,7 @@ Pricing refresh against the live OpenAI, Anthropic and Google pricing pages on 2
 
 ### Fixed
 
+- **Sessions T3 Code starts are titled by their task.** They were all titled and grouped by its "the agent in T3 thread … sent this message" line.
 - **Turns after a very long line are counted.** A log line over 64 MB ended the read of its file without a word, and Codex writes `compacted` records past that size: one real 15 GB rollout kept 11,705 of its 19,012 turns. Lines now have no length limit.
 - **The same logs give the same figures on every start.** Turns repeated by a resumed session with the same time could be credited to either file, so tool context figures moved a little between starts.
 
@@ -22,7 +23,8 @@ Pricing refresh against the live OpenAI, Anthropic and Google pricing pages on 2
 
 - **Codex prices.** `gpt-6.3-astra` and `gpt-6.2-astra` ($8 / $40, cached input $0.40), `gpt-6.2-sol` ($2 / $10, $0.10), `gpt-6.1-terra` ($1 / $5, $0.05), `gpt-6-luna` ($0.10 / $0.50, $0.01), `gpt-5.6-sol` ($5 / $30, $0.50), `gpt-5.6-terra` ($2 / $12, $0.20) and `gpt-5.6-luna` ($0.20 / $1.20, $0.02), each with its long-context rates above 272K input tokens. `gpt-5.6-sol` turns from 2026-08-21 through 2026-11-21 price at OpenAI's promotional $4 / $20.
 - **Claude prices.** `claude-opus-5-6` ($4 / $20, cache hits $0.20, fast mode $8 / $40) and `claude-sonnet-5-6` ($2 / $10, cache hits $0.10), with their `[1m]` ids.
-- **Gemini prices, ahead of a reader.** The bundled table carries `antigravity/gemini-4-neon` ($3 / $15, cached input $0.15), `gemini-4-hydrogen` and `gemini-helium` ($1.50 / $7.50, $0.075) and `gemini-4-carbon` ($4 / $20, $0.20; $2 / $10 through 2026-11-30). claudit does not read Antigravity sessions yet, so these show in `claudit prices` but price no turns.
+- **Antigravity (Gemini) sessions.** `claudit serve` reads the conversations of Google's Antigravity agent beside Claude Code's and Codex's: turns, tokens, cost, tool calls with their results, compactions, and sub-agents under the call that started them. It looks in `~/.gemini/antigravity-cli/conversations` and in the folders T3 Code runs Antigravity in; `--antigravity-root` changes that and an empty value turns it off. The Provider filter gains **Antigravity** (`?provider=antigravity`). The databases are only ever read.
+- **Gemini prices.** `gemini-4-neon` ($3 / $15, cached input $0.15), `gemini-4-hydrogen` and `gemini-helium` ($1.50 / $7.50, $0.075) and `gemini-4-carbon` ($4 / $20, $0.20; $2 / $10 through 2026-11-30), under the ids Antigravity logs them by too (`gemini-4-neon-high`, `gemini-4-hydrogen-tiered-high`, …).
 
 ## [2.1.1] — 2026-11-12
 

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"runtime/metrics"
 	"strconv"
@@ -63,6 +64,7 @@ func runServe(args []string) error {
 	defaultRoot := defaultProjectsRoot()
 	root := fs.String("root", defaultRoot, "root directory to watch (defaults to $CLAUDE_CONFIG_DIR/projects or ~/.claude/projects)")
 	codexRoot := codexRootFlag(fs)
+	antigravityRoots := antigravityRootFlag(fs)
 	logCache := logCacheFlag(fs)
 	bind := fs.String("bind", "127.0.0.1", "host to bind on (loopback only by default; pass 0.0.0.0 to expose to your LAN at your own risk)")
 	port := fs.Int("port", 8787, "TCP port to listen on")
@@ -125,7 +127,7 @@ func runServe(args []string) error {
 		return err
 	}
 
-	cache := newServeCache(*root, *codexRoot)
+	cache := newServeCache(*root, *codexRoot, *antigravityRoots)
 	useLogCache(cache, *logCache)
 	srv := serve.NewServer(cache, serve.Options{
 		Bind:             listenAddr,
@@ -150,6 +152,9 @@ func runServe(args []string) error {
 	fmt.Fprintf(os.Stderr, "claudit serve: watching %s\n", *root)
 	if *codexRoot != "" {
 		fmt.Fprintf(os.Stderr, "claudit serve: watching %s (codex)\n", *codexRoot)
+	}
+	for _, dir := range filepath.SplitList(*antigravityRoots) {
+		fmt.Fprintf(os.Stderr, "claudit serve: watching %s (antigravity)\n", dir)
 	}
 	fmt.Fprintf(os.Stderr, "claudit serve: listening on %s (Ctrl-C to stop)\n", addr)
 	if isNonLoopbackBind(*bind) {

@@ -307,14 +307,14 @@ func (a *Aggregator) computeContextCosts() contextWalk {
 // addedContext is how many tokens turn c added to context, which the tool
 // results it carried split, and what each cost (USD per token) at rate. A
 // provider with a prompt cache adds what it wrote to that cache, at the
-// cache-write rates in the turn's 5m/1h proportion. Codex writes no cache:
-// a token is billed once as uncached input and afterwards as a cached
+// cache-write rates in the turn's 5m/1h proportion. Codex and Antigravity
+// write no cache: a token is billed once as uncached input and afterwards as a cached
 // re-read, so what it adds is its uncached input at the input rate. This
 // branches on the provider, not on a zero cache write: a Claude Code turn
 // that wrote no cache added nothing to it, whatever its uncached input.
 func addedContext(c contextTurn, rate pricing.Rate) (tokens int64, usdPerTok float64) {
 	u := c.usage
-	if c.provider == parse.ProviderCodex {
+	if c.provider == parse.ProviderCodex || c.provider == parse.ProviderAntigravity {
 		return int64(u.InputTokens), rate.Input / 1e6
 	}
 	cc := u.CacheCreate5mTokens + u.CacheCreate1hTokens

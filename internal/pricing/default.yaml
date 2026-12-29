@@ -752,8 +752,9 @@ providers:
   # pricing page, https://ai.google.dev/gemini-api/docs/pricing (it redirects
   # to https://aistudio.google.com/docs/pricing), fetched 2026-12-28: the paid
   # Standard tier. Output includes thinking tokens; the page lists no
-  # prompt-length tier. claudit has no Antigravity log reader yet, so these
-  # price nothing until a Source emits turns with provider antigravity.
+  # prompt-length tier. Antigravity logs a model with its reasoning effort or
+  # serving variant appended (gemini-4-neon-high, gemini-4-neon-b); those ids
+  # carry the rates of the model they run.
   #
   # Cache writes carry 0: Gemini caching is implicit with no write surcharge
   # today. Google has announced a 1.25x-input write charge on Gemini 4 models
@@ -784,7 +785,35 @@ providers:
         cache_write_5m_per_mtok: 0
         cache_write_1h_per_mtok: 0
 
+      gemini-4-neon-high: # gemini-4-neon under the id Antigravity logs
+        input_per_mtok: 3.00
+        output_per_mtok: 15.00
+        cache_read_per_mtok: 0.15
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+
+      gemini-4-neon-b: # gemini-4-neon under the id Antigravity logs
+        input_per_mtok: 3.00
+        output_per_mtok: 15.00
+        cache_read_per_mtok: 0.15
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+
       gemini-4-hydrogen:            # https://ai.google.dev/gemini-api/docs/pricing fetched 2026-12-28 — Standard $1.50 / $7.50
+        input_per_mtok: 1.50
+        output_per_mtok: 7.50
+        cache_read_per_mtok: 0.075
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+
+      gemini-4-hydrogen-tiered-high: # gemini-4-hydrogen under the id Antigravity logs
+        input_per_mtok: 1.50
+        output_per_mtok: 7.50
+        cache_read_per_mtok: 0.075
+        cache_write_5m_per_mtok: 0
+        cache_write_1h_per_mtok: 0
+
+      gemini-4-hydrogen-tiered-xhigh: # gemini-4-hydrogen under the id Antigravity logs
         input_per_mtok: 1.50
         output_per_mtok: 7.50
         cache_read_per_mtok: 0.075

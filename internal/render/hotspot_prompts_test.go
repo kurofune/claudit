@@ -104,6 +104,8 @@ var providerMixes = map[string][]string{
 	"claude-code": {parse.ProviderClaudeCode},
 	"codex":       {parse.ProviderCodex},
 	"mixed":       {parse.ProviderClaudeCode, parse.ProviderCodex},
+	"antigravity": {parse.ProviderAntigravity},
+	"all three":   {parse.ProviderClaudeCode, parse.ProviderCodex, parse.ProviderAntigravity},
 }
 
 func renderMix(t *testing.T, kind aggregate.HotspotKind, mix string) string {
@@ -228,7 +230,7 @@ func TestHotspotPromptHeaderNamesBothProviders(t *testing.T) {
 				if strings.Contains(got, "Claude Code session logs") {
 					t.Errorf("prompt calls the logs Claude Code's:\n%s", got)
 				}
-				if !strings.Contains(got, "an audit of this machine's coding-agent session logs (Claude Code, Codex)") {
+				if !strings.Contains(got, "an audit of this machine's coding-agent session logs (Claude Code, Codex, Antigravity)") {
 					t.Errorf("header does not describe the audit across providers:\n%s", got)
 				}
 			})
@@ -242,6 +244,7 @@ func TestHotspotPromptHeaderNamesBothProviders(t *testing.T) {
 func TestHotspotPromptCacheWriteNamesInstructionFile(t *testing.T) {
 	for _, c := range []struct{ mix, want, banned string }{
 		{"codex", "AGENTS.md", "CLAUDE.md"},
+		{"antigravity", "AGENTS.md", "CLAUDE.md"},
 		{"claude-code", "CLAUDE.md", "AGENTS.md"},
 	} {
 		t.Run(c.mix, func(t *testing.T) {

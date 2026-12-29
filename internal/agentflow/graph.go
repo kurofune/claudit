@@ -131,6 +131,7 @@ type AgentStep struct {
 type nodeAccum struct {
 	sourceFile string
 	subagent   bool
+	meta       *parse.SubagentMeta
 	started    time.Time
 	ended      time.Time
 	cost       float64
@@ -250,6 +251,7 @@ func (c *collected) add(t *parse.Turn, sessionID string, prices *pricing.Table, 
 		n = &nodeAccum{
 			sourceFile: t.SourceFile,
 			subagent:   sessionID != t.SessionID || parse.IsSubagentFile(t.SourceFile),
+			meta:       t.Subagent,
 			started:    t.Timestamp,
 			ended:      t.Timestamp,
 		}
@@ -453,7 +455,13 @@ func finalizeNode(n *nodeAccum) AgentNode {
 	}
 	if n.subagent {
 		node.Kind = "subagent"
-		if meta, ok := parse.ReadSubagentMeta(n.sourceFile); ok {
+		meta, ok := parse.SubagentMeta{}, n.meta != nil
+		if ok {
+			meta = *n.meta
+		} else {
+			meta, ok = parse.ReadSubagentMeta(n.sourceFile)
+		}
+		if ok {
 			node.AgentType = meta.AgentType
 			node.Description = meta.Description
 			node.ParentToolUseID = meta.ToolUseID

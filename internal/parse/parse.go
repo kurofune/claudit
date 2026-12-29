@@ -39,6 +39,10 @@ const ProviderClaudeCode = "claude-code"
 // ProviderCodex is the Provider of every turn read from a Codex rollout.
 const ProviderCodex = "codex"
 
+// ProviderAntigravity is the Provider of every turn read from an Antigravity
+// conversation.
+const ProviderAntigravity = "antigravity"
+
 // ToolUse is one tool_use entry inside an assistant turn.
 type ToolUse struct {
 	// ID is the tool_use block's id (e.g. "toolu_01..."). It ties this call
@@ -136,6 +140,10 @@ type Turn struct {
 	Entrypoint string
 	// SourceFile is the JSONL path; lets aggregator look up subagent meta.
 	SourceFile string
+	// Subagent describes the sub-agent whose turn this is, for a provider
+	// whose log says it. Claude Code keeps it in a file beside the log
+	// (ReadSubagentMeta).
+	Subagent *SubagentMeta
 }
 
 // UserMessage is one human-authored prompt (or a slash-command line) — i.e.
@@ -681,19 +689,7 @@ func extractAssistantContent(content json.RawMessage) (thinking, text string, to
 				xb.WriteString(e.Text)
 			}
 		case "tool_use":
-			tu := ToolUse{ID: e.ID, Name: e.Name}
-			if len(e.Input) > 0 && (e.Name == "Skill" || e.Name == "SlashCommand" || e.Name == "Agent") {
-				var in rawSkillInput
-				if err := json.Unmarshal(e.Input, &in); err == nil {
-					tu.SkillName = in.Skill
-					tu.SlashCommand = in.Command
-					tu.SubagentType = in.SubagentType
-				}
-			}
-			tu.Detail = extractDetail(e.Name, e.Input)
-			tu.Input = extractToolInput(e.Name, e.Input)
-			tu.InputKey = ToolInputKey(e.Input)
-			toolUses = append(toolUses, tu)
+			toolUses = append(toolUses, NewToolUse(e.ID, e.Name, e.Input))
 		}
 	}
 	return tb.String(), xb.String(), toolUses
