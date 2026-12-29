@@ -9,9 +9,12 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/kurofune/claudit/v2/internal/jsonl"
 	"github.com/kurofune/claudit/v2/internal/parse"
+	"github.com/kurofune/claudit/v2/internal/srchash"
 )
 
 // Source is one provider's logs.
@@ -26,7 +29,25 @@ type Source interface {
 	ParseFile(r io.Reader, path string) (parse.Result, error)
 }
 
-var _ Source = (*ClaudeCode)(nil)
+// Storable is a Source whose parse results can be kept on disk.
+type Storable interface {
+	Source
+	// ParserVersion changes whenever the same log could parse differently.
+	ParserVersion() string
+}
+
+// Appended is a Storable whose logs grow a line at a time, so a grown log
+// needs only its new lines read.
+type Appended interface {
+	Storable
+	// LineParser returns a parser for the log at path, or nil when that log
+	// is not one plain line after another.
+	LineParser(path string) parse.LineParser
+}
+
+var _ Appended = (*ClaudeCode)(nil)
+
+var claudeParserVersion = sync.OnceValue(func() string { return srchash.Of(jsonl.Sources, parse.Sources) })
 
 // ClaudeCode reads Claude Code session JSONL under a projects root
 // (~/.claude/projects by default).
@@ -47,6 +68,12 @@ func (c *ClaudeCode) Root() string { return c.root }
 func (c *ClaudeCode) ParseFile(r io.Reader, path string) (parse.Result, error) {
 	return parse.ParseFile(r, path)
 }
+
+// ParserVersion names the version of the Claude Code parser.
+func (c *ClaudeCode) ParserVersion() string { return claudeParserVersion() }
+
+// LineParser is parse.NewLineParser.
+func (c *ClaudeCode) LineParser(path string) parse.LineParser { return parse.NewLineParser(path) }
 
 // Walk invokes fn for every .jsonl file under the root. When earliest is
 // non-zero, files whose mtime predates it are skipped. Tolerates per-entry

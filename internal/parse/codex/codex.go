@@ -338,6 +338,10 @@ func (p *rolloutLines) event(payload []byte, ts time.Time) {
 
 func (p *rolloutLines) Result() parse.Result {
 	res, cur := p.Res, p.Cur
+	// What follows rewrites these in place.
+	res.Turns = slices.Clone(res.Turns)
+	res.UserMessages = slices.Clone(res.UserMessages)
+	res.CompactBoundaries = slices.Clone(res.CompactBoundaries)
 	if len(res.Turns) == 0 && len(p.Legacy) > 0 {
 		thread := threadID(p.Path, p.Meta.ID)
 		for _, l := range p.Legacy {

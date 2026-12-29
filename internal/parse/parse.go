@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -385,7 +386,7 @@ type LineParser interface {
 	Skim(head []byte) bool
 	// Line folds in the next line. skimmed says line is only its start.
 	Line(line []byte, skimmed bool)
-	// Result is what the lines so far yield. It consumes the parser.
+	// Result is what the lines so far yield. Later lines leave it as it is.
 	Result() Result
 }
 
@@ -421,7 +422,12 @@ func NewLineParser(path string) LineParser { return &claudeLines{Path: path} }
 
 func (c *claudeLines) Skim([]byte) bool { return false }
 
-func (c *claudeLines) Result() Result { return c.Res }
+func (c *claudeLines) Result() Result {
+	res := c.Res
+	// addTurn rewrites turns in place.
+	res.Turns = slices.Clone(res.Turns)
+	return res
+}
 
 func (c *claudeLines) Line(line []byte, _ bool) {
 	if len(line) == 0 {

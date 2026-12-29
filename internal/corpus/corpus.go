@@ -132,6 +132,8 @@ func (s FileStamp) Equal(o FileStamp) bool {
 // Refresh() should run at a time (the poller guarantees this).
 type Cache struct {
 	sources []provider.Source
+	// store, when set, keeps parsed logs on disk between runs.
+	store *Store
 
 	mu    sync.Mutex // guards files map during Refresh
 	files map[string]fileEntry
@@ -166,6 +168,10 @@ func New(sources ...provider.Source) *Cache {
 	c.snapshot.Store(&Snapshot{LastUpdate: time.Now()})
 	return c
 }
+
+// UseStore makes c keep parsed logs in store. Call it before the first
+// Refresh.
+func (c *Cache) UseStore(store *Store) { c.store = store }
 
 // Snapshot returns the most recent published snapshot. Never nil after
 // New. Callers must treat the returned struct as read-only.
@@ -211,13 +217,13 @@ func (c *Cache) Refresh() (changed bool, err error) {
 		if ok && old.mtime.Equal(mod) && old.size == size && old.source == i {
 			return
 		}
-		toParse = append(toParse, fileJob{src: c.sources[i], path: path})
+		toParse = append(toParse, fileJob{src: c.sources[i], path: path, size: size, mod: mod})
 	})
 
 	// Pass 2: parse the changed set concurrently and fold the results
 	// back into the files map.
 	if len(toParse) > 0 {
-		for _, pr := range parseFiles(toParse) {
+		for _, pr := range parseFiles(toParse, c.store) {
 			entry := fileEntry{
 				turns:       pr.turns,
 				users:       pr.users,
@@ -391,7 +397,7 @@ func LoadConcurrent(sources []provider.Source, earliest time.Time) (*Snapshot, e
 	var jobs []fileJob
 	stamps := map[string]FileStamp{}
 	_, walkErr := walkSources(sources, earliest, func(i int, path string, mod time.Time, size int64) {
-		jobs = append(jobs, fileJob{src: sources[i], path: path})
+		jobs = append(jobs, fileJob{src: sources[i], path: path, size: size, mod: mod})
 		stamps[path] = FileStamp{Size: size, ModTime: mod}
 	})
 	if walkErr != nil {
@@ -400,7 +406,7 @@ func LoadConcurrent(sources []provider.Source, earliest time.Time) (*Snapshot, e
 	sort.Slice(jobs, func(i, j int) bool { return jobs[i].path < jobs[j].path })
 
 	snap := &Snapshot{LastUpdate: time.Now(), FileCount: len(jobs), Files: stamps, Spans: make(map[string]FileSpans, len(jobs))}
-	for _, pr := range parseFiles(jobs) {
+	for _, pr := range parseFiles(jobs, nil) {
 		snap.AddFile(pr.path, stamps[pr.path], pr.turns, pr.users, pr.links, pr.toolResults, pr.compacts)
 		snap.Malformed += pr.malformed
 		if pr.err != nil {
@@ -427,6 +433,8 @@ type parseResult struct {
 type fileJob struct {
 	src  provider.Source
 	path string
+	size int64
+	mod  time.Time
 }
 
 // walkSources walks every Source in order and hands fn each file with
@@ -458,8 +466,9 @@ func walkSources(sources []provider.Source, earliest time.Time, fn func(i int, p
 // parseFiles fans parsing of jobs out across GOMAXPROCS workers and
 // returns one parseResult per job (in arbitrary order). A parse
 // error is attached to its result but still carries whatever turns were
-// read before the error — a corrupt line shouldn't discard the file.
-func parseFiles(paths []fileJob) []parseResult {
+// read before the error — a corrupt line shouldn't discard the file. store
+// may be nil.
+func parseFiles(paths []fileJob, store *Store) []parseResult {
 	workers := runtime.GOMAXPROCS(0)
 	if workers < 1 {
 		workers = 1
@@ -475,7 +484,7 @@ func parseFiles(paths []fileJob) []parseResult {
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				results <- parseOne(job)
+				results <- parseOne(job, store)
 			}
 		}()
 	}
@@ -497,31 +506,39 @@ func parseFiles(paths []fileJob) []parseResult {
 	return out
 }
 
-// parseOne opens the job's file and runs its Source's parser. The close
-// error is surfaced iff parsing succeeded — a parse error tells the caller
-// more.
-func parseOne(job fileJob) parseResult {
-	path := job.path
-	pr := parseResult{path: path}
-	f, err := os.Open(path)
-	if err != nil {
-		pr.err = fmt.Errorf("open %s: %w", path, err)
-		return pr
+// parseOne parses the job's log, through store unless it is nil.
+func parseOne(job fileJob, store *Store) parseResult {
+	pr := parseResult{path: job.path}
+	read := parseWhole
+	if store != nil {
+		read = store.parse
 	}
-	r, perr := job.src.ParseFile(f, path)
-	if cerr := f.Close(); cerr != nil && perr == nil {
-		perr = cerr
-	}
+	r, err := read(job)
 	pr.turns = r.Turns
 	pr.users = r.UserMessages
 	pr.links = r.ParentLinks
 	pr.toolResults = r.ToolResults
 	pr.compacts = r.CompactBoundaries
 	pr.malformed = r.Malformed
-	if perr != nil {
-		pr.err = fmt.Errorf("parse %s: %w", path, perr)
+	if err != nil {
+		pr.err = fmt.Errorf("parse %s: %w", job.path, err)
 	}
 	return pr
+}
+
+// parseWhole reads the job's log from its start with its Source's parser. The
+// close error is surfaced iff parsing succeeded: a parse error tells the
+// caller more.
+func parseWhole(job fileJob) (parse.Result, error) {
+	f, err := os.Open(job.path)
+	if err != nil {
+		return parse.Result{}, err
+	}
+	r, err := job.src.ParseFile(f, job.path)
+	if cerr := f.Close(); cerr != nil && err == nil {
+		err = cerr
+	}
+	return r, err
 }
 
 // HostInfo is a small struct of cache vitals for diagnostic endpoints.

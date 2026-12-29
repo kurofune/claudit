@@ -8,15 +8,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
 
+	"github.com/kurofune/claudit/v2/internal/jsonl"
 	"github.com/kurofune/claudit/v2/internal/parse"
 	"github.com/kurofune/claudit/v2/internal/parse/codex"
+	"github.com/kurofune/claudit/v2/internal/srchash"
 )
 
-var _ Source = (*Codex)(nil)
+var _ Appended = (*Codex)(nil)
+
+var codexParserVersion = sync.OnceValue(func() string {
+	return srchash.Of(jsonl.Sources, parse.Sources, codex.Sources)
+})
 
 // Codex reads Codex CLI rollouts under a sessions root (~/.codex/sessions by
 // default), laid out as YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl, with older
@@ -47,6 +54,17 @@ func (c *Codex) ParseFile(r io.Reader, path string) (parse.Result, error) {
 	}
 	defer dec.Close()
 	return codex.ParseFile(dec, path)
+}
+
+// ParserVersion names the version of the rollout parser.
+func (c *Codex) ParserVersion() string { return codexParserVersion() }
+
+// LineParser is codex.NewLineParser, or nil for a compressed archive.
+func (c *Codex) LineParser(path string) parse.LineParser {
+	if strings.HasSuffix(path, ".zst") {
+		return nil
+	}
+	return codex.NewLineParser(path)
 }
 
 // Walk invokes fn for every rollout-*.jsonl and rollout-*.jsonl.zst three
