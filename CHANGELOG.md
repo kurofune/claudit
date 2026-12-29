@@ -6,6 +6,14 @@ All notable changes to claudit are documented here. The format follows [Keep a C
 
 Pricing refresh against the live OpenAI, Anthropic and Google pricing pages on 2026-12-28. Earlier builds price every turn of the Codex and Claude models below at **$0** and list them under `unknown_models`.
 
+### Fixed
+
+- **Turns after a very long line are counted.** A log line over 64 MB ended the read of its file without a word, and Codex writes `compacted` records past that size: one real 15 GB rollout kept 11,705 of its 19,012 turns. Lines now have no length limit.
+
+### Changed
+
+- **Logs parse about 6x faster.** Tool outputs are taken apart in one pass instead of decoded at every nesting level, and records claudit reads nothing from are skipped (Codex 0.30 to 1.80 GB/s, Claude Code 0.86 to 5.0 GB/s over 5 GB samples on an M-series Mac).
+
 ### Added
 
 - **Codex prices.** `gpt-6.3-astra` and `gpt-6.2-astra` ($8 / $40, cached input $0.40), `gpt-6.2-sol` ($2 / $10, $0.10), `gpt-6.1-terra` ($1 / $5, $0.05), `gpt-6-luna` ($0.10 / $0.50, $0.01), `gpt-5.6-sol` ($5 / $30, $0.50), `gpt-5.6-terra` ($2 / $12, $0.20) and `gpt-5.6-luna` ($0.20 / $1.20, $0.02), each with its long-context rates above 272K input tokens. `gpt-5.6-sol` turns from 2026-08-21 through 2026-11-21 price at OpenAI's promotional $4 / $20.

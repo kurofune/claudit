@@ -1,10 +1,11 @@
 package parse
 
 import (
-	"bufio"
 	"encoding/json"
 	"io"
 	"unicode/utf8"
+
+	"github.com/kurofune/claudit/v2/internal/jsonl"
 )
 
 // TextRequest names what FindTexts reads back from one session log: turns
@@ -48,15 +49,14 @@ func FindTexts(r io.Reader, want TextRequest) FullTexts {
 	// open maps a found turn's message.id to its uuid, so the message's later
 	// lines join it.
 	open := map[string]string{}
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		line := sc.Bytes()
+	rd := jsonl.NewReader(r, 0)
+	for rd.Next() {
+		line := rd.Bytes()
 		if len(line) == 0 {
 			continue
 		}
-		var raw rawLine
-		if err := json.Unmarshal(line, &raw); err != nil || len(raw.Message) == 0 {
+		raw, err := decodeLine(line)
+		if err != nil || len(raw.Message) == 0 {
 			continue
 		}
 		switch raw.Type {
@@ -69,8 +69,8 @@ func FindTexts(r io.Reader, want TextRequest) FullTexts {
 			if _, done := out.Users[raw.UUID]; done {
 				continue
 			}
-			var msg rawMessage
-			if err := json.Unmarshal(raw.Message, &msg); err != nil {
+			msg, err := decodeMessage(raw.Message)
+			if err != nil {
 				continue
 			}
 			if text, hasToolResult := extractUserText(msg.Content); !hasToolResult && text != "" {
@@ -82,8 +82,8 @@ func FindTexts(r io.Reader, want TextRequest) FullTexts {
 }
 
 func findAssistantTexts(raw *rawLine, want TextRequest, open map[string]string, out *FullTexts) {
-	var msg rawMessage
-	if err := json.Unmarshal(raw.Message, &msg); err != nil {
+	msg, err := decodeMessage(raw.Message)
+	if err != nil {
 		return
 	}
 	uuid := ""

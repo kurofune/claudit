@@ -5,13 +5,14 @@
 package parse
 
 import (
-	"bufio"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kurofune/claudit/v2/internal/jsonl"
 )
 
 // Usage is the per-turn token accounting we read off `message.usage`.
@@ -288,8 +289,8 @@ func ParseLine(line []byte, path string) (Turn, UserMessage, LineKind) {
 	if len(line) == 0 {
 		return Turn{}, UserMessage{}, LineUnknown
 	}
-	var raw rawLine
-	if err := json.Unmarshal(line, &raw); err != nil {
+	raw, err := decodeLine(line)
+	if err != nil {
 		return Turn{}, UserMessage{}, LineMalformed
 	}
 	return classifyRaw(&raw, path, nil)
@@ -311,8 +312,8 @@ func classifyRaw(raw *rawLine, path string, docs *[]string) (Turn, UserMessage, 
 		if len(raw.Message) == 0 {
 			return Turn{}, UserMessage{}, LineUnknown
 		}
-		var msg rawMessage
-		if err := json.Unmarshal(raw.Message, &msg); err != nil {
+		msg, err := decodeMessage(raw.Message)
+		if err != nil {
 			return Turn{}, UserMessage{}, LineMalformed
 		}
 		if msg.Usage == nil {
@@ -332,7 +333,7 @@ func classifyRaw(raw *rawLine, path string, docs *[]string) (Turn, UserMessage, 
 			ParentUUID: raw.ParentUUID,
 			Sidechain:  raw.Sidechain,
 			Timestamp:  ts,
-			// A lone line has no streaming span; coalesceTurns/mergeTurn
+			// A lone line has no streaming span; mergeTurn
 			// advance EndTimestamp to the message's last line.
 			EndTimestamp: ts,
 			CWD:          raw.CWD,
@@ -348,8 +349,8 @@ func classifyRaw(raw *rawLine, path string, docs *[]string) (Turn, UserMessage, 
 		if raw.IsMeta || len(raw.Message) == 0 {
 			return Turn{}, UserMessage{}, LineUnknown
 		}
-		var msg rawMessage
-		if err := json.Unmarshal(raw.Message, &msg); err != nil {
+		msg, err := decodeMessage(raw.Message)
+		if err != nil {
 			return Turn{}, UserMessage{}, LineMalformed
 		}
 		text, hasToolResult := extractUserText(msg.Content)
@@ -375,91 +376,111 @@ func classifyRaw(raw *rawLine, path string, docs *[]string) (Turn, UserMessage, 
 	return Turn{}, UserMessage{}, LineUnknown
 }
 
+// LineParser parses one session log a line at a time. Its exported fields are
+// everything it carries between lines, so a parser saved with encoding/gob
+// after a complete line and restored later continues where it stopped.
+type LineParser interface {
+	// Skim reports whether a line starting with head yields nothing that
+	// needs the rest of it.
+	Skim(head []byte) bool
+	// Line folds in the next line. skimmed says line is only its start.
+	Line(line []byte, skimmed bool)
+	// Result is what the lines so far yield. It consumes the parser.
+	Result() Result
+}
+
+// ParseLines feeds every line of rd to p.
+func ParseLines(rd *jsonl.Reader, p LineParser) (Result, error) {
+	rd.Skim = p.Skim
+	for rd.Next() {
+		p.Line(rd.Bytes(), rd.Skimmed())
+	}
+	return p.Result(), rd.Err()
+}
+
 // ParseFile streams r line-by-line. path is recorded on each Turn so the
 // aggregator can later resolve subagent metadata via the sibling .meta.json.
 func ParseFile(r io.Reader, path string) (Result, error) {
-	var res Result
-	var docs []string
-	sc := bufio.NewScanner(r)
-	// Some session lines are very large (>1 MB) — bump the buffer.
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		line := sc.Bytes()
-		// Decode the line ONCE and reuse the rawLine for all three
-		// extractions below. Each JSONL line can be large (full message
-		// content, tool output), and json.Unmarshal validates then decodes
-		// the whole line — re-unmarshaling per extraction was scanning each
-		// line three times over and dominated the full-corpus load.
-		if len(line) == 0 {
-			continue
-		}
-		var raw rawLine
-		if err := json.Unmarshal(line, &raw); err != nil {
-			res.Malformed++
-			continue
-		}
-		t, u, kind := classifyRaw(&raw, path, &docs)
-		switch kind {
-		case LineMalformed:
-			res.Malformed++
-		case LineAssistant:
-			res.Turns = append(res.Turns, t)
-		case LineUserMessage:
-			res.UserMessages = append(res.UserMessages, u)
-		}
-		// Always extract the parent link if present, even for line types
-		// we otherwise ignore. This bridges system / snapshot rows that
-		// would otherwise break the prompt-attribution chain. rawLine
-		// already carries uuid/parentUuid, so no extra decode is needed.
-		if raw.UUID != "" && raw.ParentUUID != "" {
-			res.ParentLinks = append(res.ParentLinks, ParentLink{UUID: raw.UUID, ParentUUID: raw.ParentUUID})
-		}
-		// Tool results ride in user turns that classifyRaw filters out, so
-		// pull them off the same raw line (keyed by tool_use_id).
-		res.ToolResults = append(res.ToolResults, toolResultsFromRaw(&raw, path)...)
-		if raw.Type == "user" && raw.IsCompactSummary {
-			ts, _ := time.Parse(time.RFC3339, raw.Timestamp)
-			res.CompactBoundaries = append(res.CompactBoundaries, CompactBoundary{
-				SessionID:  raw.SessionID,
-				SourceFile: path,
-				Timestamp:  ts,
-			})
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return res, err
-	}
-	// Coalesce the per-line assistant turns: every JSONL line of one streamed
-	// message repeats the same message.id and the same cumulative usage, so
-	// counting per-line inflates cost. Collapse each message to one Turn.
-	res.Turns = coalesceTurns(res.Turns)
-	return res, nil
+	return ParseLines(jsonl.NewReader(r, 0), NewLineParser(path))
 }
 
-// coalesceTurns groups assistant turns by MessageID and emits one merged Turn
-// per group, preserving first-appearance order. A turn with an empty MessageID
-// (older single-line-per-message transcripts, or malformed lines that lost the
-// id) stands alone — so the result is a no-op for the legacy format. Grouping
-// is by id, not merely consecutive, so an interleaved id still collapses to one.
-func coalesceTurns(turns []Turn) []Turn {
-	if len(turns) == 0 {
-		return turns
+// claudeLines is the LineParser of a Claude Code session log.
+type claudeLines struct {
+	Path string
+	// Docs holds the system-reminder blocks of the prompts so far.
+	Docs []string
+	// Res gathers the log's records, its turns already merged per message.
+	Res Result
+
+	// byMessage places each message.id in Res.Turns.
+	byMessage map[string]int
+}
+
+// NewLineParser returns the LineParser of the Claude Code session at path.
+func NewLineParser(path string) LineParser { return &claudeLines{Path: path} }
+
+func (c *claudeLines) Skim([]byte) bool { return false }
+
+func (c *claudeLines) Result() Result { return c.Res }
+
+func (c *claudeLines) Line(line []byte, _ bool) {
+	if len(line) == 0 {
+		return
 	}
-	out := make([]Turn, 0, len(turns))
-	index := make(map[string]int, len(turns)) // MessageID -> position in out
-	for _, t := range turns {
-		if t.MessageID == "" {
-			out = append(out, t)
-			continue
-		}
-		if pos, ok := index[t.MessageID]; ok {
-			out[pos] = mergeTurn(out[pos], t)
-			continue
-		}
-		index[t.MessageID] = len(out)
-		out = append(out, t)
+	raw, err := decodeLine(line)
+	if err != nil {
+		c.Res.Malformed++
+		return
 	}
-	return out
+	t, u, kind := classifyRaw(&raw, c.Path, &c.Docs)
+	switch kind {
+	case LineMalformed:
+		c.Res.Malformed++
+	case LineAssistant:
+		c.addTurn(t)
+	case LineUserMessage:
+		c.Res.UserMessages = append(c.Res.UserMessages, u)
+	}
+	// Every line type that carries a parent link keeps it: system and
+	// snapshot rows bridge the prompt-attribution chain.
+	if raw.UUID != "" && raw.ParentUUID != "" {
+		c.Res.ParentLinks = append(c.Res.ParentLinks, ParentLink{UUID: raw.UUID, ParentUUID: raw.ParentUUID})
+	}
+	c.Res.ToolResults = append(c.Res.ToolResults, toolResultsFromRaw(&raw, c.Path)...)
+	if raw.Type == "user" && raw.IsCompactSummary {
+		ts, _ := time.Parse(time.RFC3339, raw.Timestamp)
+		c.Res.CompactBoundaries = append(c.Res.CompactBoundaries, CompactBoundary{
+			SessionID:  raw.SessionID,
+			SourceFile: c.Path,
+			Timestamp:  ts,
+		})
+	}
+}
+
+// addTurn appends t, or merges it into the turn of the same message: every
+// line of one streamed message repeats its message.id and cumulative usage,
+// so counting per line inflates cost. A turn with no MessageID stands alone.
+// Grouping is by id, not merely consecutive, so an interleaved id still
+// collapses to one.
+func (c *claudeLines) addTurn(t Turn) {
+	if t.MessageID == "" {
+		c.Res.Turns = append(c.Res.Turns, t)
+		return
+	}
+	if c.byMessage == nil {
+		c.byMessage = make(map[string]int, len(c.Res.Turns))
+		for i := range c.Res.Turns {
+			if id := c.Res.Turns[i].MessageID; id != "" {
+				c.byMessage[id] = i
+			}
+		}
+	}
+	if i, ok := c.byMessage[t.MessageID]; ok {
+		c.Res.Turns[i] = mergeTurn(c.Res.Turns[i], t)
+		return
+	}
+	c.byMessage[t.MessageID] = len(c.Res.Turns)
+	c.Res.Turns = append(c.Res.Turns, t)
 }
 
 // mergeTurn folds a continuation line b into the in-progress turn a (same
@@ -477,7 +498,7 @@ func mergeTurn(a, b Turn) Turn {
 	}
 	// Re-cap after joining: each side is already a bounded snippet, but their
 	// concatenation could double past the cap per continuation line. Both the
-	// batch (coalesceTurns) and streaming (Coalescer) paths merge through here,
+	// batch (claudeLines) and streaming (Coalescer) paths merge through here,
 	// so the bound holds for either. Capping an already-capped string is a no-op.
 	a.Thinking = truncateRunes(joinBlocks(a.Thinking, b.Thinking), turnTextMaxChars)
 	a.Text = truncateRunes(joinBlocks(a.Text, b.Text), turnTextMaxChars)
@@ -514,14 +535,14 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// Coalescer is the streaming counterpart of coalesceTurns: it merges the
+// Coalescer is the streaming counterpart of claudeLines.addTurn: it merges the
 // content-block lines of one assistant message into a single Turn for consumers
 // that see one parsed line at a time (e.g. `claudit watch`). Feed each assistant
 // Turn through Push in arrival order; call Flush when a non-assistant line or
 // end-of-stream signals the in-progress message is done. The zero value is ready
 // to use.
 //
-// Unlike the batch coalesceTurns, this merges only the consecutive run sharing a
+// Unlike addTurn, this merges only the consecutive run sharing a
 // message.id — a stream can't look ahead to regroup interleaved ids — which
 // matches how Claude Code writes a message's blocks contiguously.
 type Coalescer struct {
@@ -600,8 +621,8 @@ func extractUserText(content json.RawMessage) (text string, hasToolResult bool) 
 		}
 		return "", false
 	}
-	var entries []rawUserContentEntry
-	if err := json.Unmarshal(content, &entries); err != nil {
+	entries, err := decodeTextBlocks(content)
+	if err != nil {
 		return "", false
 	}
 	var b strings.Builder
@@ -692,8 +713,8 @@ func peekToolResults(line []byte) []ToolResult {
 	if len(line) == 0 {
 		return nil
 	}
-	var raw rawLine
-	if err := json.Unmarshal(line, &raw); err != nil {
+	raw, err := decodeLine(line)
+	if err != nil {
 		return nil
 	}
 	return toolResultsFromRaw(&raw, "")
@@ -708,12 +729,12 @@ func toolResultsFromRaw(raw *rawLine, _ string) []ToolResult {
 	if raw.Type != "user" || len(raw.Message) == 0 {
 		return nil
 	}
-	var msg rawMessage
-	if err := json.Unmarshal(raw.Message, &msg); err != nil || len(msg.Content) == 0 || msg.Content[0] != '[' {
+	msg, err := decodeMessage(raw.Message)
+	if err != nil || len(msg.Content) == 0 || msg.Content[0] != '[' {
 		return nil
 	}
-	var entries []rawToolResultEntry
-	if err := json.Unmarshal(msg.Content, &entries); err != nil {
+	entries, err := decodeToolResults(msg.Content)
+	if err != nil {
 		return nil
 	}
 	ts, _ := time.Parse(time.RFC3339, raw.Timestamp)
@@ -754,8 +775,8 @@ func toolResultText(raw json.RawMessage) string {
 		}
 		return ""
 	}
-	var entries []rawUserContentEntry
-	if err := json.Unmarshal(raw, &entries); err != nil {
+	entries, err := decodeTextBlocks(raw)
+	if err != nil {
 		return ""
 	}
 	var b strings.Builder

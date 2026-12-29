@@ -11,7 +11,7 @@
 package codex
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"path/filepath"
@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kurofune/claudit/v2/internal/jsonl"
 	"github.com/kurofune/claudit/v2/internal/parse"
 )
 
@@ -84,8 +85,8 @@ type rawEvent struct {
 // response gathers the tool calls and assistant text written before the
 // usage reading that closes a model response.
 type response struct {
-	tools []parse.ToolUse
-	text  string
+	Tools []parse.ToolUse
+	Text  string
 }
 
 // turn closes the gathered response into a Turn and starts the next one.
@@ -101,8 +102,8 @@ func (rsp *response) turn(id, prompt string, ts time.Time, model, cwd string, u 
 		CWD:          cwd,
 		Model:        model,
 		Usage:        convertUsage(u),
-		ToolUses:     rsp.tools,
-		Text:         rsp.text,
+		ToolUses:     rsp.Tools,
+		Text:         rsp.Text,
 		SourceFile:   path,
 	}
 	*rsp = response{}
@@ -113,8 +114,8 @@ func (rsp *response) turn(id, prompt string, ts time.Time, model, cwd string, u 
 // Its id needs the thread id, which session_meta may not have supplied yet,
 // so the token_count's line number is kept until the file ends.
 type legacyTurn struct {
-	line int
-	turn parse.Turn
+	Line int
+	Turn parse.Turn
 }
 
 // ParseFile streams one rollout. path is recorded on each Turn and names the
@@ -153,160 +154,267 @@ var (
 )
 
 func parseFile(r io.Reader, path string, caps textCaps) (parse.Result, error) {
-	var (
-		res     parse.Result
-		meta    rawSessionMeta
-		model   string
-		turnCWD string
-		// cur gathers toward the next token_usage_record, old toward the
-		// next token_count reading.
-		cur, old   response
-		legacy     []legacyTurn
-		lastUsage  *rawUsage
-		lineNumber int
-		// prompt is the latest real user prompt's UUID, provisional until
-		// stampThread names the thread.
-		prompt string
-		// docs are the instruction documents injected into the thread so
-		// far, each once.
-		docs []string
-	)
-	sc := bufio.NewScanner(r)
-	// session_meta carries the full base instructions and tool outputs can
-	// run to megabytes, so lines routinely exceed bufio's 64 KB default.
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		lineNumber++
-		line := sc.Bytes()
-		if len(line) == 0 || caps.skipUnread && skipUnread(line, !caps.skipCalls) {
-			continue
-		}
-		var rec rawRecord
-		if err := json.Unmarshal(line, &rec); err != nil {
-			res.Malformed++
-			continue
-		}
-		ts, _ := time.Parse(time.RFC3339, rec.Timestamp)
-		switch rec.Type {
-		case "session_meta":
-			if err := json.Unmarshal(rec.Payload, &meta); err != nil {
-				res.Malformed++
-			}
-		case "turn_context":
-			var tc rawTurnContext
-			if err := json.Unmarshal(rec.Payload, &tc); err != nil {
-				res.Malformed++
-				continue
-			}
-			model, turnCWD = tc.Model, tc.CWD
-		case "compacted":
-			// The thread's context was summarized here: every tool output
-			// before this record leaves the next response's prompt.
-			res.CompactBoundaries = append(res.CompactBoundaries, parse.CompactBoundary{Timestamp: ts, SourceFile: path})
-		case "token_usage_record":
-			var tu rawTokenUsageRecord
-			if err := json.Unmarshal(rec.Payload, &tu); err != nil || tu.Usage == nil {
-				res.Malformed++
-				continue
-			}
-			// A response's tool calls and messages are written before its
-			// usage record.
-			res.Turns = append(res.Turns, cur.turn(tu.ResponseID, prompt, ts, model, turnCWD, *tu.Usage, path))
-		case "response_item":
-			var kind rawKind
-			if err := json.Unmarshal(rec.Payload, &kind); err != nil {
-				res.Malformed++
-				continue
-			}
-			if kind.Type == "message" {
-				// A message whose content is not the modeled item list is an
-				// unmodeled shape, skipped like any other.
-				var m rawMessage
-				if json.Unmarshal(rec.Payload, &m) != nil {
-					continue
-				}
-				docs = m.appendInstructions(docs)
-				if text := m.userText(); text != "" {
-					own := ""
-					if caps.verbatim {
-						text = m.verbatimText()
-					} else if o := parse.DropInstructionCopy(text, docs); o != text {
-						own = caps.prompt(o)
-					}
-					prompt = "u" + strconv.Itoa(lineNumber)
-					res.UserMessages = append(res.UserMessages, parse.UserMessage{
-						UUID:       prompt,
-						Timestamp:  ts,
-						CWD:        turnCWD,
-						Text:       caps.prompt(text),
-						OwnText:    own,
-						SourceFile: path,
-					})
-					continue
-				}
-				msg := m.assistantText(caps.join)
-				cur.text = caps.join(cur.text, msg)
-				old.text = caps.join(old.text, msg)
-				continue
-			}
-			call := kind.Type == "custom_tool_call" || kind.Type == "function_call"
-			output := kind.Type == "custom_tool_call_output" || kind.Type == "function_call_output"
-			if !call && !output {
-				continue
-			}
-			var it rawItem
-			if err := json.Unmarshal(rec.Payload, &it); err != nil {
-				res.Malformed++
-				continue
-			}
-			if call {
-				use := cappedToolUse(it, caps.input)
-				cur.tools = append(cur.tools, use)
-				old.tools = append(old.tools, use)
-				continue
-			}
-			text := exitForm(outputText(it.Output))
-			res.ToolResults = append(res.ToolResults, parse.NewToolResult(it.CallID, exitError(text), text, ts))
-		case "event_msg":
-			var kind rawKind
-			if err := json.Unmarshal(rec.Payload, &kind); err != nil {
-				res.Malformed++
-				continue
-			}
-			if kind.Type != "token_count" {
-				continue
-			}
-			var ev rawEvent
-			if err := json.Unmarshal(rec.Payload, &ev); err != nil {
-				res.Malformed++
-				continue
-			}
-			// Codex repeats a reading when only rate_limits change; a
-			// repeat is the same response, counted once.
-			if ev.Info != nil && ev.Info.LastTokenUsage != nil {
-				if u := *ev.Info.LastTokenUsage; lastUsage == nil || u != *lastUsage {
-					legacy = append(legacy, legacyTurn{lineNumber, old.turn("", prompt, ts, model, turnCWD, u, path)})
-					lastUsage = &u
-				}
-			}
+	return parse.ParseLines(jsonl.NewReader(r, 0), &rolloutLines{Path: path, caps: caps})
+}
+
+// NewLineParser returns the LineParser of the rollout at path.
+func NewLineParser(path string) parse.LineParser { return &rolloutLines{Path: path, caps: snippets} }
+
+// rolloutLines is the LineParser of a rollout.
+type rolloutLines struct {
+	Path    string
+	Meta    rawSessionMeta
+	Model   string
+	TurnCWD string
+	// Cur gathers toward the next token_usage_record, Old toward the next
+	// token_count reading. Old, Legacy and LastUsage matter only while no
+	// token_usage_record has been seen.
+	Cur, Old  response
+	Legacy    []legacyTurn
+	LastUsage *rawUsage
+	Lines     int
+	// Prompt is the latest real user prompt's UUID, provisional until
+	// stampThread names the thread.
+	Prompt string
+	// Docs are the instruction documents injected into the thread so far,
+	// each once.
+	Docs []string
+	// Res gathers the rollout's records before stampThread.
+	Res parse.Result
+
+	caps textCaps
+}
+
+func (p *rolloutLines) Skim(head []byte) bool {
+	h, ok := scanHead(head)
+	return ok && (h.turnless() || h.top == "compacted" && h.timestamp != "")
+}
+
+func (p *rolloutLines) Line(line []byte, skimmed bool) {
+	p.Lines++
+	if len(line) == 0 || p.caps.skipUnread && skipUnread(line, !p.caps.skipCalls) {
+		return
+	}
+	h, ok := scanHead(line)
+	if ok && h.turnless() {
+		return
+	}
+	var rec rawRecord
+	if skimmed {
+		rec = rawRecord{Timestamp: h.timestamp, Type: h.top}
+	} else {
+		var err error
+		if rec, err = decodeRecord(line); err != nil {
+			p.Res.Malformed++
+			return
 		}
 	}
-	if len(res.Turns) == 0 && len(legacy) > 0 {
-		thread := threadID(path, meta.ID)
-		for _, l := range legacy {
-			l.turn.MessageID = thread + ":" + strconv.Itoa(l.line)
-			l.turn.UUID = l.turn.MessageID
-			res.Turns = append(res.Turns, l.turn)
+	ts, _ := time.Parse(time.RFC3339, rec.Timestamp)
+	switch rec.Type {
+	case "session_meta":
+		if err := json.Unmarshal(rec.Payload, &p.Meta); err != nil {
+			p.Res.Malformed++
 		}
-		cur = old
+	case "turn_context":
+		var tc rawTurnContext
+		if err := json.Unmarshal(rec.Payload, &tc); err != nil {
+			p.Res.Malformed++
+			return
+		}
+		p.Model, p.TurnCWD = tc.Model, tc.CWD
+	case "compacted":
+		// The thread's context was summarized here: every tool output
+		// before this record leaves the next response's prompt.
+		p.Res.CompactBoundaries = append(p.Res.CompactBoundaries, parse.CompactBoundary{Timestamp: ts, SourceFile: p.Path})
+	case "token_usage_record":
+		var tu rawTokenUsageRecord
+		if err := json.Unmarshal(rec.Payload, &tu); err != nil || tu.Usage == nil {
+			p.Res.Malformed++
+			return
+		}
+		// A response's tool calls and messages are written before its
+		// usage record.
+		p.Res.Turns = append(p.Res.Turns, p.Cur.turn(tu.ResponseID, p.Prompt, ts, p.Model, p.TurnCWD, *tu.Usage, p.Path))
+		p.Old, p.Legacy, p.LastUsage = response{}, nil, nil
+	case "response_item":
+		p.item(rec.Payload, ts)
+	case "event_msg":
+		p.event(rec.Payload, ts)
+	}
+}
+
+// legacy reports whether the rollout's turns still come from token_count
+// readings: no token_usage_record has been seen.
+func (p *rolloutLines) legacy() bool { return len(p.Res.Turns) == 0 }
+
+func (p *rolloutLines) item(payload []byte, ts time.Time) {
+	var kind rawKind
+	if err := decodeKind(payload, &kind); err != nil {
+		p.Res.Malformed++
+		return
+	}
+	switch kind.Type {
+	case "message":
+		// A message whose content is not the modeled item list is an
+		// unmodeled shape, skipped like any other.
+		var m rawMessage
+		if json.Unmarshal(payload, &m) == nil {
+			p.message(m, ts)
+		}
+	case "custom_tool_call", "function_call":
+		var it rawItem
+		if err := json.Unmarshal(payload, &it); err != nil {
+			p.Res.Malformed++
+			return
+		}
+		use := cappedToolUse(it, p.caps.input)
+		p.Cur.Tools = append(p.Cur.Tools, use)
+		if p.legacy() {
+			p.Old.Tools = append(p.Old.Tools, use)
+		}
+	case "custom_tool_call_output", "function_call_output":
+		it, err := decodeOutput(payload)
+		if err != nil {
+			p.Res.Malformed++
+			return
+		}
+		text := exitForm(outputText(it.Output))
+		p.Res.ToolResults = append(p.Res.ToolResults, parse.NewToolResult(it.CallID, exitError(text), text, ts))
+	}
+}
+
+func (p *rolloutLines) message(m rawMessage, ts time.Time) {
+	p.Docs = m.appendInstructions(p.Docs)
+	text := m.userText()
+	if text == "" {
+		msg := m.assistantText(p.caps.join)
+		p.Cur.Text = p.caps.join(p.Cur.Text, msg)
+		if p.legacy() {
+			p.Old.Text = p.caps.join(p.Old.Text, msg)
+		}
+		return
+	}
+	own := ""
+	if p.caps.verbatim {
+		text = m.verbatimText()
+	} else if o := parse.DropInstructionCopy(text, p.Docs); o != text {
+		own = p.caps.prompt(o)
+	}
+	p.Prompt = "u" + strconv.Itoa(p.Lines)
+	p.Res.UserMessages = append(p.Res.UserMessages, parse.UserMessage{
+		UUID:       p.Prompt,
+		Timestamp:  ts,
+		CWD:        p.TurnCWD,
+		Text:       p.caps.prompt(text),
+		OwnText:    own,
+		SourceFile: p.Path,
+	})
+}
+
+func (p *rolloutLines) event(payload []byte, ts time.Time) {
+	var kind rawKind
+	if err := decodeKind(payload, &kind); err != nil {
+		p.Res.Malformed++
+		return
+	}
+	if kind.Type != "token_count" {
+		return
+	}
+	var ev rawEvent
+	if err := json.Unmarshal(payload, &ev); err != nil {
+		p.Res.Malformed++
+		return
+	}
+	// Codex repeats a reading when only rate_limits change; a repeat is the
+	// same response, counted once.
+	if !p.legacy() || ev.Info == nil || ev.Info.LastTokenUsage == nil {
+		return
+	}
+	if u := *ev.Info.LastTokenUsage; p.LastUsage == nil || u != *p.LastUsage {
+		p.Legacy = append(p.Legacy, legacyTurn{p.Lines, p.Old.turn("", p.Prompt, ts, p.Model, p.TurnCWD, u, p.Path)})
+		p.LastUsage = &u
+	}
+}
+
+func (p *rolloutLines) Result() parse.Result {
+	res, cur := p.Res, p.Cur
+	if len(res.Turns) == 0 && len(p.Legacy) > 0 {
+		thread := threadID(p.Path, p.Meta.ID)
+		for _, l := range p.Legacy {
+			l.Turn.MessageID = thread + ":" + strconv.Itoa(l.Line)
+			l.Turn.UUID = l.Turn.MessageID
+			res.Turns = append(res.Turns, l.Turn)
+		}
+		cur = p.Old
 	}
 	// A message after the last usage reading still belongs to that response.
-	if cur.text != "" && len(res.Turns) > 0 {
+	if cur.Text != "" && len(res.Turns) > 0 {
 		last := &res.Turns[len(res.Turns)-1]
-		last.Text = caps.join(last.Text, cur.text)
+		last.Text = p.caps.join(last.Text, cur.Text)
 	}
-	stampThread(&res, meta, path)
-	return res, sc.Err()
+	stampThread(&res, p.Meta, p.Path)
+	return res
+}
+
+// decodeRecord decodes a line's record, its Payload a slice of line.
+func decodeRecord(line []byte) (rawRecord, error) {
+	var rec rawRecord
+	good := true
+	ok := jsonl.Fields(line, func(key string, val []byte) bool {
+		switch key {
+		case "timestamp":
+			rec.Timestamp, good = jsonl.String(val)
+		case "type":
+			rec.Type, good = jsonl.String(val)
+		case "payload":
+			rec.Payload = val
+		}
+		return good
+	})
+	if ok && good {
+		return rec, nil
+	}
+	rec = rawRecord{}
+	err := json.Unmarshal(line, &rec)
+	return rec, err
+}
+
+// decodeKind reads a payload's type.
+func decodeKind(payload []byte, kind *rawKind) error {
+	good := true
+	ok := jsonl.Fields(payload, func(key string, val []byte) bool {
+		if key == "type" {
+			kind.Type, good = jsonl.String(val)
+			return false
+		}
+		return true
+	})
+	if ok && good {
+		return nil
+	}
+	return json.Unmarshal(payload, kind)
+}
+
+// decodeOutput decodes a tool output payload, its Output a slice of payload:
+// an output can carry megabytes of image data no text comes from.
+func decodeOutput(payload []byte) (rawItem, error) {
+	var it rawItem
+	good := true
+	ok := jsonl.Fields(payload, func(key string, val []byte) bool {
+		switch key {
+		case "call_id":
+			it.CallID, good = jsonl.String(val)
+		case "output":
+			it.Output = val
+		}
+		return good
+	})
+	if ok && good {
+		return it, nil
+	}
+	it = rawItem{}
+	err := json.Unmarshal(payload, &it)
+	return it, err
 }
 
 // stampThread applies the thread identity from session_meta to everything
@@ -478,65 +586,91 @@ func textsOf(res parse.Result, want parse.TextRequest) parse.FullTexts {
 	return out
 }
 
-// skipUnread reports whether a rollout line is one no text comes from: a
-// tool output, a reasoning item, an event other than a token count, or a
-// record of a type parseFile reads no text or turn from (a compaction, say),
-// and with calls false a tool call too. It reads only the record's leading
-// scalar keys, its type and its payload's first key; a line it cannot place
-// that way is kept.
-func skipUnread(line []byte, calls bool) bool {
+// recordHead is what a rollout line says of itself before its contents.
+type recordHead struct {
+	timestamp, top string
+	// kind is a response_item's or event_msg's payload type, "" when the
+	// payload does not open with it.
+	kind string
+}
+
+// scanHead reads a line's leading scalar keys, its type and its payload's
+// first key; ok is false for a line it cannot place that way. line may be cut
+// anywhere after those.
+func scanHead(line []byte) (h recordHead, ok bool) {
 	p := prefixScanner{b: line}
 	if !p.byte('{') {
-		return false
+		return h, false
 	}
-	top := ""
 	for {
 		key, ok := p.str()
 		if !ok || !p.byte(':') {
-			return false
+			return h, false
 		}
 		switch key {
 		case "type":
-			if top, ok = p.str(); !ok {
-				return false
+			if h.top, ok = p.str(); !ok {
+				return h, false
 			}
-			switch top {
-			case "session_meta", "turn_context", "token_usage_record":
-				return false
-			case "response_item", "event_msg":
-			default:
-				return true
+		case "timestamp":
+			if h.timestamp, ok = p.str(); !ok {
+				return h, false
 			}
 		case "payload":
-			if top == "" || !p.byte('{') {
-				return false
+			if h.top != "response_item" && h.top != "event_msg" {
+				return h, h.top != ""
+			}
+			if !p.byte('{') {
+				return h, false
 			}
 			if k, ok := p.str(); !ok || k != "type" || !p.byte(':') {
-				return false
+				return h, false
 			}
-			kind, ok := p.str()
-			if !ok {
-				return false
-			}
-			if top == "event_msg" {
-				return kind != "token_count"
-			}
-			switch kind {
-			case "function_call_output", "custom_tool_call_output", "reasoning":
-				return true
-			case "function_call", "custom_tool_call":
-				return !calls
-			}
-			return false
+			h.kind, ok = p.str()
+			return h, ok
 		default:
 			if !p.scalar() {
-				return false
+				return h, false
 			}
 		}
 		if !p.byte(',') {
+			return h, false
+		}
+	}
+}
+
+// turnless reports whether nothing parseFile gathers comes from the line,
+// not even a compaction boundary.
+func (h recordHead) turnless() bool {
+	switch h.top {
+	case "session_meta", "turn_context", "token_usage_record", "compacted":
+		return false
+	case "event_msg":
+		return h.kind != "token_count"
+	case "response_item":
+		switch h.kind {
+		case "message", "custom_tool_call", "function_call", "custom_tool_call_output", "function_call_output":
 			return false
 		}
 	}
+	return true
+}
+
+// skipUnread reports whether no text comes from a rollout line: it is
+// turnless, a compaction or a tool output, or, with calls false, a tool call.
+// A line scanHead cannot place is kept.
+func skipUnread(line []byte, calls bool) bool {
+	h, ok := scanHead(line)
+	if !ok {
+		return false
+	}
+	switch h.kind {
+	case "function_call_output", "custom_tool_call_output":
+		return true
+	case "function_call", "custom_tool_call":
+		return !calls
+	}
+	return h.top == "compacted" || h.turnless()
 }
 
 // prefixScanner reads the leading keys and scalar values of one JSON
@@ -621,11 +755,15 @@ func FindTurnText(r io.Reader, path, turnUUID string) (parse.TurnTextDetail, boo
 func FindToolUseDetail(r io.Reader, callID string) (parse.ToolUseDetail, bool) {
 	out := parse.ToolUseDetail{ID: callID}
 	found := false
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		var rec rawRecord
-		if json.Unmarshal(sc.Bytes(), &rec) != nil || rec.Type != "response_item" {
+	rd := jsonl.NewReader(r, 0)
+	rd.Skim = (&rolloutLines{}).Skim
+	id := []byte(callID)
+	for rd.Next() {
+		if rd.Skimmed() || !bytes.Contains(rd.Bytes(), id) {
+			continue
+		}
+		rec, err := decodeRecord(rd.Bytes())
+		if err != nil || rec.Type != "response_item" {
 			continue
 		}
 		var it rawItem
@@ -1273,20 +1411,46 @@ func outputText(raw json.RawMessage) string {
 			return s
 		}
 	case '[':
-		var items []struct {
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(raw, &items) == nil {
-			parts := make([]string, 0, len(items))
-			for _, it := range items {
-				if it.Text != "" {
-					parts = append(parts, it.Text)
-				}
-			}
+		if parts, ok := outputParts(raw); ok {
 			return strings.Join(parts, "\n")
 		}
 	}
 	return string(raw)
+}
+
+// outputParts is the non-empty texts of an output's items; ok is false when
+// they are not objects with text strings.
+func outputParts(raw []byte) (parts []string, ok bool) {
+	good := true
+	ok = jsonl.Elems(raw, func(elem []byte) bool {
+		text := ""
+		good = jsonl.Fields(elem, func(key string, val []byte) bool {
+			if key == "text" {
+				text, good = jsonl.String(val)
+			}
+			return good
+		}) && good
+		if text != "" {
+			parts = append(parts, text)
+		}
+		return good
+	})
+	if ok && good {
+		return parts, true
+	}
+	var items []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &items) != nil {
+		return nil, false
+	}
+	parts = nil
+	for _, it := range items {
+		if it.Text != "" {
+			parts = append(parts, it.Text)
+		}
+	}
+	return parts, true
 }
 
 var (

@@ -1,7 +1,6 @@
 package parse
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -10,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/kurofune/claudit/v2/internal/jsonl"
 )
 
 // BashToolName is the tool name every shell call carries, whichever agent
@@ -250,16 +251,14 @@ type ToolUseDetail struct {
 func FindToolUseDetail(r io.Reader, toolUseID string) (ToolUseDetail, bool) {
 	out := ToolUseDetail{ID: toolUseID}
 	found := false
-	sc := bufio.NewScanner(r)
-	// Match ParseFile's buffer: a single tool_use input or result can be large.
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		line := sc.Bytes()
+	rd := jsonl.NewReader(r, 0)
+	for rd.Next() {
+		line := rd.Bytes()
 		if len(line) == 0 {
 			continue
 		}
-		var raw rawLine
-		if err := json.Unmarshal(line, &raw); err != nil || len(raw.Message) == 0 {
+		raw, err := decodeLine(line)
+		if err != nil || len(raw.Message) == 0 {
 			continue
 		}
 		switch raw.Type {
@@ -267,8 +266,8 @@ func FindToolUseDetail(r io.Reader, toolUseID string) (ToolUseDetail, bool) {
 			if found {
 				continue
 			}
-			var msg rawMessage
-			if err := json.Unmarshal(raw.Message, &msg); err != nil {
+			msg, err := decodeMessage(raw.Message)
+			if err != nil {
 				continue
 			}
 			var entries []rawContentEntry
@@ -284,12 +283,12 @@ func FindToolUseDetail(r io.Reader, toolUseID string) (ToolUseDetail, bool) {
 				}
 			}
 		case "user":
-			var msg rawMessage
-			if err := json.Unmarshal(raw.Message, &msg); err != nil || len(msg.Content) == 0 || msg.Content[0] != '[' {
+			msg, err := decodeMessage(raw.Message)
+			if err != nil || len(msg.Content) == 0 || msg.Content[0] != '[' {
 				continue
 			}
-			var entries []rawToolResultEntry
-			if err := json.Unmarshal(msg.Content, &entries); err != nil {
+			entries, err := decodeToolResults(msg.Content)
+			if err != nil {
 				continue
 			}
 			for _, e := range entries {
@@ -320,7 +319,7 @@ type TurnTextDetail struct {
 // thinking/text for the coalesced turn whose FIRST line's uuid == turnUUID.
 // It notes that line's message.id and joins (newline between non-empty
 // blocks, matching joinBlocks) the thinking/text of that line plus every
-// subsequent assistant line sharing the id — the same grouping coalesceTurns
+// subsequent assistant line sharing the id — the same grouping ParseFile
 // applies, so the full text matches the bounded snippet minus the cap. A line
 // with an empty message.id stands alone. found is false when no assistant
 // line carries turnUUID. Single forward pass: the uuid is always the first
@@ -380,8 +379,8 @@ func toolResultRows(raw json.RawMessage) int {
 	if len(raw) == 0 || raw[0] != '{' {
 		return 0
 	}
-	var r rawToolUseResult
-	if err := json.Unmarshal(raw, &r); err != nil {
+	r, err := decodeToolUseResult(raw)
+	if err != nil {
 		return 0
 	}
 	if len(r.StructuredPatch) > 0 {
